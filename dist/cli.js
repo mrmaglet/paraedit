@@ -593,6 +593,7 @@ async function applySetup(projectPath, change) {
 			if (change.locale === settings["baseLocale"]) throw new UserError("base_locale", "The base language can't be removed.", { locale: change.locale });
 			settings["locales"] = locales.filter((l) => l !== change.locale);
 			await writeSettings(projectPath, settings);
+			if (change.deleteFiles) for (const pattern of patterns) deleteMessageFile(root, pattern, change.locale);
 			return;
 		case "create_file": {
 			if (!patterns.includes(change.pattern)) throw unknownPattern(change.pattern);
@@ -618,10 +619,14 @@ function parseSetupAction(body) {
 			action: b["action"],
 			pattern: str("pattern")
 		};
-		case "add_locale":
-		case "remove_locale": return {
-			action: b["action"],
+		case "add_locale": return {
+			action: "add_locale",
 			locale: str("locale")
+		};
+		case "remove_locale": return {
+			action: "remove_locale",
+			locale: str("locale"),
+			deleteFiles: b["deleteFiles"] === true
 		};
 		case "create_file": return {
 			action: "create_file",
@@ -697,6 +702,23 @@ function createMessageFile(file) {
 	if (fs.existsSync(file)) return;
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, `${JSON.stringify({ $schema: MESSAGE_SCHEMA }, null, 2)}\n`);
+}
+/**
+* Deletes a language's file for one pattern, and the language's folder if the
+* pattern has one (./locales/{locale}/common.json) and it is left empty.
+*/
+function deleteMessageFile(root, pattern, locale) {
+	const file = resolvePattern(root, pattern, locale);
+	fs.rmSync(file, { force: true });
+	const placeholder = pattern.search(/\{(locale|languageTag)\}/);
+	const slash = placeholder === -1 ? -1 : pattern.indexOf("/", placeholder);
+	if (slash === -1) return;
+	const localeDir = resolvePattern(root, pattern.slice(0, slash), locale);
+	for (let dir = path.dirname(file); dir.startsWith(localeDir); dir = path.dirname(dir)) try {
+		fs.rmdirSync(dir);
+	} catch {
+		return;
+	}
 }
 function setPatterns(settings, patterns) {
 	settings["plugin.inlang.messageFormat"] = {
