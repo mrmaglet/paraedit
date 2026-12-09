@@ -6,6 +6,8 @@ Run it in your project, and it opens a fast, searchable table with one row per k
 
 - **Find things fast.** A namespace tree and breadcrumbs follow the nesting in your JSON, and search understands key paths: `exempel.admin` shows everything under `exempel.admin`, at any depth.
 - **See what's missing.** Filter on missing or empty translations, or on *warnings* (a translation whose `{variables}` differ from the base language).
+- **Sort and page.** Click a column header to sort by key or by a language's text. Show all rows (the default) or 1000, 500, 100, 50 or 20 per page.
+- **Link files anywhere.** The *Files* dialog shows which JSON files are linked, suggests message files it finds in the project, creates missing ones, and adds or removes languages.
 - **Edit like a spreadsheet.** Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> moves to the next language, <kbd>Esc</kbd> cancels.
 - **Stays in sync.** When the files change on disk (git pull, your editor, Paraglide tooling), the table reloads by itself.
 - **Leaves your files alone.** Only the messages you changed are rewritten. Order, nesting and everything else are kept, and if your project uses Prettier, the changed files are formatted with your Prettier config.
@@ -75,6 +77,28 @@ Terms are separated by spaces, and all of them must match. Matching ignores case
 
 When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
 
+### Message files
+
+Each language has its own JSON file. Where the files are is set by a *path pattern* in `project.inlang/settings.json` (`plugin.inlang.messageFormat.pathPattern`), in which `{locale}` stands for the language code:
+
+| Pattern | Files |
+| --- | --- |
+| `./messages/{locale}.json` | `messages/sv.json`, `messages/en.json`, … |
+| `./src/lib/i18n/{locale}.json` | `src/lib/i18n/sv.json`, … |
+| `./locales/{locale}/common.json` | `locales/sv/common.json`, … |
+
+The file name (or a folder in the path) must be the language code exactly as it is in `locales`, e.g. `sv`, `en`, `en-US` or `pt-BR`. A pattern contains `{locale}` once and ends in `.json`, and it is relative to the folder that holds `project.inlang`.
+
+Open **Files** in the header (or click the file count in the footer) to:
+
+- see every linked file per language, with its number of keys, and create the ones that are missing;
+- link more files by typing a pattern (you see which files it will read) or by picking one of the suggestions paraedit finds in your project (files named after a language, or files in folders named after one);
+- add a language, which creates an empty file for it in every linked location, or remove one (its files stay on disk).
+
+The changes are written to `settings.json`, so Paraglide uses the same files.
+
+You can link several patterns. inlang itself merges them and, when it saves, writes every key of a language to each of that language's files, so paraedit reads and saves each pattern on its own instead: a key is saved back to the file it came from, and new translations go to the file that has the key in another language. Paraglide still merges all of them when it compiles, so keep each key in one place; paraedit warns when a key is in more than one.
+
 ### Message syntax
 
 Cells show and take Paraglide's message syntax, just as it appears in the JSON files:
@@ -102,7 +126,7 @@ The interface is itself translated with Paraglide JS (`project.inlang/` and `mes
 
 ```sh
 bun install
-bun run dev        # API on :4748 against ./example, Vite UI on http://localhost:5173
+bun run dev        # API on :4748 against ./example, Vite UI on http://localhost:5747
 bun test           # unit tests + integration tests that edit a copy of ./example and check the JSON on disk
 bun run typecheck
 bun run build      # dist/cli.js (Node) + dist/web (static UI)

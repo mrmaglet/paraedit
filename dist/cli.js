@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import os from "node:os";
 import { loadProjectFromDirectory, saveProjectToDirectory } from "@inlang/sdk";
 import { createRequire } from "node:module";
 import http from "node:http";
@@ -176,7 +177,9 @@ var UserError = class extends Error {
 */
 var ProjectStore = class {
 	projectPath;
-	#project;
+	#sources = [];
+	/** Which source holds each key, and which holds each of its locales' messages. */
+	#owners = /* @__PURE__ */ new Map();
 	#catalog;
 	#revision = 0;
 	#queue = Promise.resolve();
@@ -207,11 +210,17 @@ var ProjectStore = class {
 	save(request) {
 		return this.#enqueue(() => this.#save(request));
 	}
-	async close() {
-		await this.#enqueue(async () => {
-			await this.#project?.close();
-			this.#project = void 0;
+	/** Runs `task` between loads and saves, then reloads if it changed any watched file. */
+	change(task) {
+		return this.#enqueue(async () => {
+			const result = await task();
+			if (!this.#snapshotMatchesDisk()) await this.#load();
+			return result;
 		});
+	}
+	async close() {
+		await this.#enqueue(() => this.#closeSources(this.#sources));
+		this.#sources = [];
 	}
 	#enqueue(task) {
 		const run = this.#queue.then(task, task);
@@ -219,19 +228,83 @@ var ProjectStore = class {
 		return run;
 	}
 	async #load() {
-		const previous = this.#project;
-		this.#project = await loadProjectFromDirectory({
-			path: this.projectPath,
-			fs
-		});
-		await previous?.close();
+		const previous = this.#sources;
+		this.#sources = await this.#loadSources();
+		await this.#closeSources(previous);
 		this.#catalog = await this.#buildCatalog();
 		this.#takeSnapshot();
 		return this.#catalog;
 	}
+	async #loadSources() {
+		const settings = readSettings(this.projectPath);
+		const patterns = settings ? pathPatterns(settings) : [];
+		if (!settings || patterns.length <= 1) {
+			const project = await loadProjectFromDirectory({
+				path: this.projectPath,
+				fs
+			});
+			return [{
+				pattern: patterns[0] ?? "",
+				project,
+				temp: void 0
+			}];
+		}
+		const root = path.dirname(this.projectPath);
+		const sources = [];
+		try {
+			for (const pattern of patterns) {
+				const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paraedit-"));
+				const dir = path.join(temp, "project.inlang");
+				fs.mkdirSync(dir);
+				const cache = path.join(this.projectPath, "cache");
+				if (fs.existsSync(cache)) fs.cpSync(cache, path.join(dir, "cache"), { recursive: true });
+				let relative = path.relative(temp, path.resolve(root, pattern)).split(path.sep).join("/");
+				if (!path.isAbsolute(relative) && !relative.startsWith(".")) relative = `./${relative}`;
+				const copy = {
+					...settings,
+					"plugin.inlang.messageFormat": {
+						...messageFormat(settings),
+						pathPattern: relative
+					}
+				};
+				fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(copy, null, 2));
+				try {
+					sources.push({
+						pattern,
+						project: await loadProjectFromDirectory({
+							path: dir,
+							fs
+						}),
+						temp
+					});
+				} catch (error) {
+					fs.rmSync(temp, {
+						recursive: true,
+						force: true
+					});
+					throw error;
+				}
+			}
+		} catch (error) {
+			await this.#closeSources(sources);
+			throw error;
+		}
+		return sources;
+	}
+	async #closeSources(sources) {
+		for (const source of sources) {
+			await source.project.close().catch(() => void 0);
+			if (source.temp) fs.rmSync(source.temp, {
+				recursive: true,
+				force: true
+			});
+		}
+	}
 	async #save({ key, locale, text }) {
-		const project = this.#project;
-		if (!project) throw new Error("Project is not loaded");
+		const owner = this.#owners.get(key);
+		const source = this.#sources[owner?.locales.get(locale) ?? owner?.key ?? 0];
+		if (!source) throw new Error("Project is not loaded");
+		const project = source.project;
 		if (!(await project.settings.get()).locales.includes(locale)) throw new UserError("unknown_locale", `Unknown language: ${locale}`, { locale });
 		const pattern = textToPattern(text);
 		const db = project.db;
@@ -264,9 +337,10 @@ var ProjectStore = class {
 			name
 		}))] }).where("id", "=", key).execute();
 		const before = this.#readFiles(this.#messageFiles());
+		const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
 		await saveProjectToDirectory({
 			project,
-			path: this.projectPath,
+			path: dir,
 			fs
 		});
 		const changed = [...this.#readFiles(this.#messageFiles())].filter(([file, content]) => content !== null && content !== before.get(file));
@@ -281,55 +355,79 @@ var ProjectStore = class {
 		};
 	}
 	async #buildCatalog() {
-		const project = this.#project;
-		if (!project) throw new Error("Project is not loaded");
-		const settings = await project.settings.get();
-		const db = project.db;
-		const [bundles, messages, variants, errors] = await Promise.all([
-			db.selectFrom("inlang_bundle").select(["id"]).execute(),
-			db.selectFrom("inlang_message").select([
-				"id",
-				"bundle_id",
-				"locale",
-				"selectors"
-			]).execute(),
-			db.selectFrom("inlang_variant").select([
-				"id",
-				"message_id",
-				"matches",
-				"pattern"
-			]).execute(),
-			project.errors.get()
-		]);
-		const variantsByMessage = Map.groupBy(variants, (v) => v.message_id);
-		const entries = new Map(bundles.map((b) => [b.id, {
-			key: b.id,
-			cells: {}
-		}]));
-		for (const message of messages) {
-			const entry = entries.get(message.bundle_id);
-			if (!entry) continue;
-			entry.cells[message.locale] = toCell(message.selectors.length, variantsByMessage.get(message.id) ?? []);
+		const first = this.#sources[0];
+		if (!first) throw new Error("Project is not loaded");
+		const settings = await first.project.settings.get();
+		const several = this.#sources.length > 1;
+		const entries = /* @__PURE__ */ new Map();
+		const owners = /* @__PURE__ */ new Map();
+		const errors = [];
+		for (const [index, source] of this.#sources.entries()) {
+			const db = source.project.db;
+			const [bundles, messages, variants, sourceErrors] = await Promise.all([
+				db.selectFrom("inlang_bundle").select(["id"]).execute(),
+				db.selectFrom("inlang_message").select([
+					"id",
+					"bundle_id",
+					"locale",
+					"selectors"
+				]).execute(),
+				db.selectFrom("inlang_variant").select([
+					"id",
+					"message_id",
+					"matches",
+					"pattern"
+				]).execute(),
+				source.project.errors.get()
+			]);
+			for (const e of sourceErrors) errors.push(e.message || String(e));
+			const variantsByMessage = Map.groupBy(variants, (v) => v.message_id);
+			const bundleIds = new Set(bundles.map((b) => b.id));
+			for (const id of bundleIds) {
+				if (entries.has(id)) {
+					errors.push(`The key "${id}" is in the files of both ${entries.get(id).source} and ${source.pattern}; paraedit edits the first.`);
+					continue;
+				}
+				entries.set(id, several ? {
+					key: id,
+					cells: {},
+					source: source.pattern
+				} : {
+					key: id,
+					cells: {}
+				});
+				owners.set(id, {
+					key: index,
+					locales: /* @__PURE__ */ new Map()
+				});
+			}
+			for (const message of messages) {
+				const entry = entries.get(message.bundle_id);
+				const owner = owners.get(message.bundle_id);
+				if (!entry || !owner || !bundleIds.has(message.bundle_id) || entry.cells[message.locale]) continue;
+				entry.cells[message.locale] = toCell(message.selectors.length, variantsByMessage.get(message.id) ?? []);
+				owner.locales.set(message.locale, index);
+			}
 		}
+		this.#owners = owners;
 		const parent = path.dirname(this.projectPath);
 		return {
 			projectPath: this.projectPath,
 			baseLocale: settings.baseLocale,
 			locales: [settings.baseLocale, ...settings.locales.filter((l) => l !== settings.baseLocale)],
 			files: this.#messageFiles().map((f) => path.relative(parent, f)),
+			patterns: this.#sources.map((s) => s.pattern).filter(Boolean),
 			entries: [...entries.values()].sort((a, b) => compareKeys(a.key, b.key)),
-			errors: errors.map((e) => e.message || String(e)),
+			errors,
 			revision: ++this.#revision
 		};
 	}
 	/** Message files from the message-format plugin's pathPattern, one per locale. */
 	#messageFiles() {
 		const settings = readSettings(this.projectPath);
-		const plugin = settings?.["plugin.inlang.messageFormat"];
-		const patterns = plugin?.pathPattern === void 0 ? [] : [plugin.pathPattern].flat();
-		const locales = Array.isArray(settings?.["locales"]) ? settings["locales"] : [];
+		if (!settings) return [];
 		const parent = path.dirname(this.projectPath);
-		return patterns.flatMap((pattern) => locales.map((locale) => path.resolve(parent, pattern.replaceAll("{locale}", locale).replaceAll("{languageTag}", locale))));
+		return pathPatterns(settings).flatMap((pattern) => settingsLocales(settings).map((locale) => resolvePattern(parent, pattern, locale)));
 	}
 	#readFiles(files) {
 		return new Map(files.map((file) => [file, readOrNull(file)]));
@@ -372,6 +470,22 @@ function readOrNull(file) {
 		return null;
 	}
 }
+function messageFormat(settings) {
+	const plugin = settings["plugin.inlang.messageFormat"];
+	return plugin && typeof plugin === "object" ? plugin : {};
+}
+/** The message-format plugin's pathPattern(s), always as a list. */
+function pathPatterns(settings) {
+	return [messageFormat(settings)["pathPattern"] ?? []].flat().filter((p) => typeof p === "string");
+}
+function settingsLocales(settings) {
+	const locales = settings["locales"];
+	return Array.isArray(locales) ? locales.filter((l) => typeof l === "string") : [];
+}
+/** The absolute file a pathPattern gives for a locale. */
+function resolvePattern(root, pattern, locale) {
+	return path.resolve(root, pattern.replaceAll("{locale}", locale).replaceAll("{languageTag}", locale));
+}
 function readSettings(projectPath) {
 	const raw = readOrNull(path.join(projectPath, "settings.json"));
 	if (raw === null) return void 0;
@@ -411,6 +525,263 @@ function watchFiles(files, onChange, delayMs = 150) {
 		clearTimeout(timer);
 		for (const watcher of watchers) watcher.close();
 	};
+}
+// src/server/setup.ts
+/**
+* Linking message files: the message-format plugin's pathPatterns and the
+* project's locales in project.inlang/settings.json, plus files on disk that
+* could be linked.
+*/
+var MESSAGE_SCHEMA = "https://inlang.com/schema/inlang-message-format";
+/** Folders never scanned for message files. */
+var SKIP_DIRS = /* @__PURE__ */ new Set([
+	"node_modules",
+	".git",
+	"dist",
+	"build",
+	".svelte-kit",
+	".next",
+	".output",
+	"coverage"
+]);
+function readSetup(projectPath) {
+	const settings = requireSettings(projectPath);
+	const root = path.dirname(projectPath);
+	const locales = settingsLocales(settings);
+	const patterns = pathPatterns(settings);
+	return {
+		root,
+		settingsFile: path.join(projectPath, "settings.json"),
+		baseLocale: typeof settings["baseLocale"] === "string" ? settings["baseLocale"] : locales[0] ?? "",
+		locales,
+		patterns: patterns.map((pattern) => ({
+			pattern,
+			files: locales.map((locale) => linkedFile(root, pattern, locale))
+		})),
+		suggestions: suggest(root, projectPath, patterns, locales)
+	};
+}
+async function applySetup(projectPath, change) {
+	const settings = requireSettings(projectPath);
+	const root = path.dirname(projectPath);
+	const patterns = pathPatterns(settings);
+	const locales = settingsLocales(settings);
+	switch (change.action) {
+		case "add_pattern": {
+			const pattern = normalizePattern(root, change.pattern);
+			if (patterns.some((p) => samePattern(root, p, pattern))) throw new UserError("duplicate_pattern", `Already linked: ${pattern}`, { pattern });
+			setPatterns(settings, [...patterns, pattern]);
+			await writeSettings(projectPath, settings);
+			return;
+		}
+		case "remove_pattern":
+			if (!patterns.includes(change.pattern)) throw unknownPattern(change.pattern);
+			if (patterns.length === 1) throw new UserError("last_pattern", "The project needs at least one pathPattern.");
+			setPatterns(settings, patterns.filter((p) => p !== change.pattern));
+			await writeSettings(projectPath, settings);
+			return;
+		case "add_locale": {
+			const locale = canonicalLocale(change.locale);
+			if (locales.some((l) => l.toLowerCase() === locale.toLowerCase())) throw new UserError("duplicate_locale", `The project already has ${locale}.`, { locale });
+			for (const pattern of patterns) createMessageFile(resolvePattern(root, pattern, locale));
+			settings["locales"] = [...locales, locale];
+			await writeSettings(projectPath, settings);
+			return;
+		}
+		case "remove_locale":
+			if (!locales.includes(change.locale)) throw new UserError("unknown_locale", `Unknown language: ${change.locale}`, { locale: change.locale });
+			if (change.locale === settings["baseLocale"]) throw new UserError("base_locale", "The base language can't be removed.", { locale: change.locale });
+			settings["locales"] = locales.filter((l) => l !== change.locale);
+			await writeSettings(projectPath, settings);
+			return;
+		case "create_file": {
+			if (!patterns.includes(change.pattern)) throw unknownPattern(change.pattern);
+			if (!locales.includes(change.locale)) throw new UserError("unknown_locale", `Unknown language: ${change.locale}`, { locale: change.locale });
+			const file = resolvePattern(root, change.pattern, change.locale);
+			if (fs.existsSync(file)) throw new UserError("file_exists", `${file} already exists.`, { path: file });
+			createMessageFile(file);
+			return;
+		}
+	}
+}
+/** Parses a SetupAction from a request body, or throws bad_request. */
+function parseSetupAction(body) {
+	const b = body ?? {};
+	const str = (name) => {
+		const value = b[name];
+		if (typeof value !== "string" || value.trim() === "") throw new UserError("bad_request", `Expected a string ${name}.`);
+		return value.trim();
+	};
+	switch (b["action"]) {
+		case "add_pattern":
+		case "remove_pattern": return {
+			action: b["action"],
+			pattern: str("pattern")
+		};
+		case "add_locale":
+		case "remove_locale": return {
+			action: b["action"],
+			locale: str("locale")
+		};
+		case "create_file": return {
+			action: "create_file",
+			pattern: str("pattern"),
+			locale: str("locale")
+		};
+		default: throw new UserError("bad_request", "Unknown action.");
+	}
+}
+/**
+* Checks a pathPattern the way the message-format plugin does: it must contain
+* {locale} and end with .json. Returns it relative to `root`, starting with ./
+* or ../, with forward slashes.
+*/
+function normalizePattern(root, input) {
+	const raw = input.trim().replaceAll("\\", "/").replaceAll("{languageTag}", "{locale}");
+	if (!raw.includes("{locale}") || !raw.toLowerCase().endsWith(".json") || raw.split("{locale}").length > 2) throw new UserError("invalid_pattern", `A path pattern needs {locale} once and must end in .json: ${input}`, { pattern: input });
+	let relative = path.isAbsolute(raw) ? path.relative(root, raw).replaceAll("\\", "/") : path.posix.normalize(raw);
+	if (path.isAbsolute(relative)) return relative;
+	if (!relative.startsWith("./") && !relative.startsWith("../")) relative = `./${relative}`;
+	return relative;
+}
+function samePattern(root, a, b) {
+	return resolvePattern(root, a, "\0") === resolvePattern(root, b, "\0");
+}
+/** BCP 47 in its canonical case, e.g. "pt-br" → "pt-BR". Throws invalid_locale. */
+function canonicalLocale(input) {
+	try {
+		const [locale] = Intl.getCanonicalLocales(input.trim().replaceAll("_", "-"));
+		if (locale) return locale;
+	} catch {}
+	throw new UserError("invalid_locale", `Not a language code: ${input}`, { locale: input });
+}
+function linkedFile(root, pattern, locale) {
+	const file = resolvePattern(root, pattern, locale);
+	const display = path.relative(root, file).split(path.sep).join("/");
+	let raw;
+	try {
+		raw = fs.readFileSync(file, "utf8");
+	} catch {
+		return {
+			locale,
+			path: display,
+			exists: false,
+			keys: void 0
+		};
+	}
+	try {
+		return {
+			locale,
+			path: display,
+			exists: true,
+			keys: countMessages(JSON.parse(raw))
+		};
+	} catch {
+		return {
+			locale,
+			path: display,
+			exists: true,
+			keys: void 0
+		};
+	}
+}
+/** Messages in a message file: string leaves and variant arrays, not $schema. */
+function countMessages(value) {
+	if (typeof value === "string" || Array.isArray(value)) return 1;
+	if (!value || typeof value !== "object") return 0;
+	let count = 0;
+	for (const [key, child] of Object.entries(value)) if (key !== "$schema") count += countMessages(child);
+	return count;
+}
+function createMessageFile(file) {
+	if (fs.existsSync(file)) return;
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, `${JSON.stringify({ $schema: MESSAGE_SCHEMA }, null, 2)}\n`);
+}
+function setPatterns(settings, patterns) {
+	settings["plugin.inlang.messageFormat"] = {
+		...messageFormat(settings),
+		pathPattern: patterns.length === 1 ? patterns[0] : patterns
+	};
+}
+function requireSettings(projectPath) {
+	const settings = readSettings(projectPath);
+	if (!settings) throw new Error(`Could not read ${path.join(projectPath, "settings.json")}`);
+	return settings;
+}
+function unknownPattern(pattern) {
+	return new UserError("unknown_pattern", `Not linked: ${pattern}`, { pattern });
+}
+/** Writes settings.json in its current indentation, then lets the project's Prettier format it. */
+async function writeSettings(projectPath, settings) {
+	const file = path.join(projectPath, "settings.json");
+	const previous = fs.readFileSync(file, "utf8");
+	const indent = /^\{\r?\n(\s+)"/.exec(previous)?.[1] ?? "  ";
+	fs.writeFileSync(file, `${JSON.stringify(settings, null, indent)}\n`);
+	await formatWithProjectPrettier(file);
+}
+/**
+* Looks below `root` for message files that aren't linked yet: files named
+* after a language (messages/sv.json → ./messages/{locale}.json) and files in
+* folders named after a language (locales/sv/app.json → ./locales/{locale}/app.json).
+*/
+function suggest(root, projectPath, linked, locales) {
+	const groups = /* @__PURE__ */ new Map();
+	const add = (pattern, locale) => {
+		if (!groups.has(pattern)) groups.set(pattern, /* @__PURE__ */ new Set());
+		groups.get(pattern).add(locale);
+	};
+	const rel = (p) => p.split(path.sep).join("/");
+	let budget = 2e4;
+	const walk = (dir, depth) => {
+		let children;
+		try {
+			children = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const child of children) {
+			if (--budget < 0) return;
+			const full = path.join(dir, child.name);
+			if (child.isDirectory()) {
+				if (depth < 6 && !child.name.startsWith(".") && !SKIP_DIRS.has(child.name) && full !== projectPath && !child.name.endsWith(".inlang")) walk(full, depth + 1);
+				continue;
+			}
+			if (!child.isFile() || !child.name.toLowerCase().endsWith(".json")) continue;
+			const name = child.name.slice(0, -5);
+			const folder = path.relative(root, dir);
+			if (isLanguageCode(name)) add(`./${rel(path.join(folder, "{locale}.json"))}`, name);
+			const parentName = path.basename(dir);
+			if (dir !== root && isLanguageCode(parentName)) add(`./${rel(path.join(path.dirname(folder), "{locale}", child.name))}`, parentName);
+		}
+	};
+	walk(root, 0);
+	const known = new Set(locales.map((l) => l.toLowerCase()));
+	return [...groups].map(([pattern, found]) => ({
+		pattern: pattern.replace(/^\.\/\.\//, "./"),
+		found: [...found].sort()
+	})).filter(({ pattern, found }) => !linked.some((p) => samePattern(root, p, pattern)) && (found.length >= 2 || known.has(found[0].toLowerCase()))).map((s) => ({
+		...s,
+		score: s.found.filter((l) => known.has(l.toLowerCase())).length * 100 + s.found.length
+	})).sort((a, b) => b.score - a.score || a.pattern.localeCompare(b.pattern)).slice(0, 12).map(({ pattern, found }) => ({
+		pattern,
+		found
+	}));
+}
+var displayNames = new Intl.DisplayNames(["en"], {
+	type: "language",
+	fallback: "none"
+});
+/** "sv", "en-US", "pt_BR", "zh-Hant": a code Intl knows as a language. */
+function isLanguageCode(name) {
+	if (!/^[a-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(name)) return false;
+	try {
+		const language = name.replaceAll("_", "-").split("-")[0];
+		const known = displayNames.of(language);
+		return known !== void 0 && known !== language;
+	} catch {
+		return false;
+	}
 }
 // src/server/http.ts
 var CONTENT_TYPES = {
@@ -498,6 +869,21 @@ async function startServer(options) {
 				key: body.key,
 				locale: body.locale
 			});
+			return;
+		}
+		if (url.pathname === "/api/setup" && req.method === "GET") {
+			sendJson(res, 200, readSetup(store.projectPath));
+			return;
+		}
+		if (url.pathname === "/api/setup" && req.method === "POST") {
+			const action = parseSetupAction(await readJson(req));
+			await store.change(() => applySetup(store.projectPath, action));
+			rewatch();
+			sendJson(res, 200, {
+				setup: readSetup(store.projectPath),
+				revision: store.catalog.revision
+			});
+			broadcast("saved", { revision: store.catalog.revision });
 			return;
 		}
 		if (url.pathname === "/api/events" && req.method === "GET") {
@@ -618,16 +1004,6 @@ Options:
   -h, --help            Show this help.
   -v, --version         Show the version.
 `;
-var SKIP_DIRS = /* @__PURE__ */ new Set([
-	"node_modules",
-	".git",
-	"dist",
-	"build",
-	".svelte-kit",
-	".next",
-	".output",
-	"coverage"
-]);
 async function main() {
 	const { values } = parseArgs({
 		options: {
