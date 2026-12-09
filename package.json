@@ -1,0 +1,33 @@
+{
+  "name": "paraedit",
+  "version": "0.1.0",
+  "description": "Local web GUI for editing Paraglide JS / inlang translations in a searchable table",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "paraedit": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrmaglet/paraedit.git"
+  },
+  "homepage": "https://github.com/mrmaglet/paraedit#readme",
+  "bugs": "https://github.com/mrmaglet/paraedit/issues",
+  "keywords": [
+    "paraglide",
+    "inlang",
+    "i18n",
+    "translations",
+    "editor",
+    "gui"
+  ],
+  "dependencies": {
+    "@inlang/sdk": "^4.3.2"
+  }
+}
