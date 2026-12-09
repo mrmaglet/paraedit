@@ -1,0 +1,74 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "language": {
+    "menu_label": "Språk"
+  },
+  "header": {
+    "search_label": "Sök",
+    "search_placeholder": "Sök nyckel eller text, t.ex. settings.account",
+    "filter_label": "Filter",
+    "filter_all": "Alla {count}",
+    "filter_missing": "Saknas {count}",
+    "filter_warnings": "Varningar {count}",
+    "visible_locales": "Språk som visas"
+  },
+  "tree": {
+    "label": "Nyckelträd",
+    "heading": "Struktur",
+    "all_keys": "Alla nycklar",
+    "expand": "Fäll ut",
+    "collapse": "Fäll ihop",
+    "missing_count": "Saknade översättningar: {count}"
+  },
+  "toolbar": {
+    "open_as_folder": "Öppna {namespace} som mapp",
+    "key_count": "Nycklar: {shown} / {total}"
+  },
+  "empty": {
+    "no_match": "Inga nycklar matchar.",
+    "clear": "Rensa sökning och filter"
+  },
+  "grid": {
+    "key_column": "Nyckel",
+    "base": "bas",
+    "root_level": "(rotnivå)",
+    "show_only": "Visa bara {path}",
+    "copy_key": "Kopiera {key}",
+    "missing": "Saknas – klicka för att översätta",
+    "empty": "Tom",
+    "read_only": "Skrivskyddad",
+    "variant_count": "Varianter: {count}",
+    "variants_read_only": "Meddelanden med varianter (plural/select) redigeras i JSON-filen än så länge."
+  },
+  "variables": {
+    "absent": "Saknar {variables}.",
+    "extra": "Finns inte i baspråket: {variables}."
+  },
+  "syntax": {
+    "unclosed": "Ett {open} saknar sitt {close}. Skriv {escaped} för en vanlig klammer.",
+    "unopened": "Ett {close} saknar sitt {open}. Skriv {escaped} för en vanlig klammer.",
+    "invalid_variable": "{text} är inget giltigt variabelnamn. Skriv {escaped} för en vanlig klammer."
+  },
+  "errors": {
+    "load_catalog": "Kunde inte hämta översättningarna ({status}).",
+    "unknown_locale": "Okänt språk: {locale}",
+    "unknown_key": "Okänd nyckel: {key}",
+    "not_editable": "Meddelandet har varianter eller funktioner och kan inte redigeras i paraedit än.",
+    "bad_request": "Ogiltig förfrågan.",
+    "forbidden": "Endast lokala anrop tillåts.",
+    "reload_failed": "Kunde inte läsa om projektet: {detail}",
+    "crashed": "Något gick fel och vyn kunde inte visas.",
+    "reload": "Ladda om"
+  },
+  "footer": {
+    "live": "Bevakar filerna",
+    "offline": "Ingen kontakt med servern",
+    "connecting": "Ansluter…",
+    "reloaded": "Inläst från disk {time}",
+    "hint_save": "spara och nästa rad",
+    "hint_tab": "nästa språk",
+    "hint_newline": "ny rad",
+    "hint_cancel": "avbryt",
+    "file_count": "Filer: {count}"
+  }
+}

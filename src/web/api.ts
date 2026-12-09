@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Catalog, Entry, SaveRequest, SaveResponse } from "../shared/types.ts";
+import { ApiError, type Problem } from "./i18n.ts";
+
+export type Connection = "connecting" | "live" | "offline";
+
+export type CatalogState = {
+  catalog: Catalog | undefined;
+  error: Problem | undefined;
+  connection: Connection;
+  /** Set briefly when the files changed on disk and the catalog was reloaded. */
+  lastExternalReload: Date | undefined;
+  save: (request: SaveRequest) => Promise<Entry>;
+};
+
+async function fetchCatalog(): Promise<Catalog> {
+  const res = await fetch("/api/catalog");
+  if (!res.ok) throw new ApiError("load_catalog", `Could not load the catalog (${res.status})`, { status: String(res.status) });
+  return (await res.json()) as Catalog;
+}
+
+export function useCatalog(): CatalogState {
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [error, setError] = useState<Problem>();
+  const [connection, setConnection] = useState<Connection>("connecting");
+  const [lastExternalReload, setLastExternalReload] = useState<Date>();
+  const revision = useRef(0);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await fetchCatalog();
+      if (next.revision >= revision.current) {
+        revision.current = next.revision;
+        setCatalog(next);
+      }
+      setError(undefined);
+    } catch (e) {
+      setError(e instanceof ApiError ? e : { code: "internal", message: e instanceof Error ? e.message : String(e) });
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const events = new EventSource("/api/events");
+    events.addEventListener("open", () => setConnection("live"));
+    events.addEventListener("error", () => setConnection("offline"));
+    events.addEventListener("hello", (e) => {
+      setConnection("live");
+      // Reconnected after the server restarted or we missed events.
+      if (Number(JSON.parse((e as MessageEvent<string>).data).revision) !== revision.current) void refresh();
+    });
+    events.addEventListener("reload", () => {
+      setLastExternalReload(new Date());
+      void refresh();
+    });
+    events.addEventListener("saved", (e) => {
+      // Saves from another tab; our own saves already advanced `revision`.
+      if (Number(JSON.parse((e as MessageEvent<string>).data).revision) > revision.current) void refresh();
+    });
+    events.addEventListener("problem", (e) => {
+      const data = (e as MessageEvent<string>).data;
+      if (!data) return;
+      const { code, detail } = JSON.parse(data) as { code: string; detail: string };
+      setError({ code, params: { detail }, message: detail });
+    });
+    return () => events.close();
+  }, [refresh]);
+
+  const save = useCallback(async (request: SaveRequest): Promise<Entry> => {
+    const res = await fetch("/api/messages", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+    const body = (await res.json()) as SaveResponse;
+    if ("error" in body) throw new ApiError(body.code, body.error, body.params);
+    revision.current = Math.max(revision.current, body.revision);
+    setCatalog((current) =>
+      current && {
+        ...current,
+        revision: body.revision,
+        entries: current.entries.map((entry) => (entry.key === body.entry.key ? body.entry : entry)),
+      },
+    );
+    return body.entry;
+  }, []);
+
+  return { catalog, error, connection, lastExternalReload, save };
+}

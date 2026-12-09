@@ -1,0 +1,65 @@
+{
+  "name": "paraedit",
+  "version": "0.1.0",
+  "description": "Local web GUI for editing Paraglide JS / inlang translations in a searchable table",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "paraedit": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mrmaglet/paraedit.git"
+  },
+  "homepage": "https://github.com/mrmaglet/paraedit#readme",
+  "bugs": "https://github.com/mrmaglet/paraedit/issues",
+  "keywords": [
+    "paraglide",
+    "inlang",
+    "i18n",
+    "translations",
+    "editor",
+    "gui"
+  ],
+  "scripts": {
+    "dev": "bun run --parallel dev:server dev:web",
+    "dev:server": "bun --watch src/cli.ts --project example --port 4748 --no-open",
+    "dev:web": "vite",
+    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/web/paraglide",
+    "build": "vite build && vite build --config vite.cli.config.ts && chmod +x dist/cli.js",
+    "start": "node dist/cli.js",
+    "typecheck": "paraglide-js compile --project ./project.inlang --outdir ./src/web/paraglide && tsc",
+    "test": "bun test",
+    "prepack": "vite build && vite build --config vite.cli.config.ts && chmod +x dist/cli.js"
+  },
+  "dependencies": {
+    "@inlang/sdk": "^4.3.2"
+  },
+  "devDependencies": {
+    "@heroui/react": "^3",
+    "@heroui/styles": "^3",
+    "@inlang/paraglide-js": "^3.5.0",
+    "@internationalized/date": "^3.12.4",
+    "@tailwindcss/vite": "^4",
+    "@tanstack/react-virtual": "^3.14.32",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6",
+    "prettier": "^3.10.2",
+    "react": "^19",
+    "react-aria": "^3.54.0",
+    "react-aria-components": "^1.23.0",
+    "react-dom": "^19",
+    "tailwindcss": "^4",
+    "typescript": "^7",
+    "vite": "^8"
+  }
+}

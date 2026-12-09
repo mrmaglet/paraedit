@@ -1,0 +1,74 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "language": {
+    "menu_label": "Language"
+  },
+  "header": {
+    "search_label": "Search",
+    "search_placeholder": "Search keys or text, e.g. settings.account",
+    "filter_label": "Filter",
+    "filter_all": "All {count}",
+    "filter_missing": "Missing {count}",
+    "filter_warnings": "Warnings {count}",
+    "visible_locales": "Visible languages"
+  },
+  "tree": {
+    "label": "Key tree",
+    "heading": "Structure",
+    "all_keys": "All keys",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "missing_count": "Missing translations: {count}"
+  },
+  "toolbar": {
+    "open_as_folder": "Open {namespace} as folder",
+    "key_count": "Keys: {shown} / {total}"
+  },
+  "empty": {
+    "no_match": "No keys match.",
+    "clear": "Clear search and filters"
+  },
+  "grid": {
+    "key_column": "Key",
+    "base": "base",
+    "root_level": "(root)",
+    "show_only": "Show only {path}",
+    "copy_key": "Copy {key}",
+    "missing": "Missing – click to translate",
+    "empty": "Empty",
+    "read_only": "Read-only",
+    "variant_count": "Variants: {count}",
+    "variants_read_only": "Messages with variants (plural/select) are edited in the JSON file for now."
+  },
+  "variables": {
+    "absent": "Missing {variables}.",
+    "extra": "Not in the base language: {variables}."
+  },
+  "syntax": {
+    "unclosed": "A {open} has no matching {close}. Write {escaped} for a literal brace.",
+    "unopened": "A {close} has no matching {open}. Write {escaped} for a literal brace.",
+    "invalid_variable": "{text} is not a valid variable name. Write {escaped} for a literal brace."
+  },
+  "errors": {
+    "load_catalog": "Could not load the translations ({status}).",
+    "unknown_locale": "Unknown language: {locale}",
+    "unknown_key": "Unknown key: {key}",
+    "not_editable": "This message has variants or functions and can't be edited in paraedit yet.",
+    "bad_request": "Invalid request.",
+    "forbidden": "Only local requests are allowed.",
+    "reload_failed": "Could not reload the project: {detail}",
+    "crashed": "Something went wrong and the view could not be shown.",
+    "reload": "Reload"
+  },
+  "footer": {
+    "live": "Watching files",
+    "offline": "No connection to the server",
+    "connecting": "Connecting…",
+    "reloaded": "Reloaded from disk {time}",
+    "hint_save": "save and next row",
+    "hint_tab": "next language",
+    "hint_newline": "new line",
+    "hint_cancel": "cancel",
+    "file_count": "Files: {count}"
+  }
+}

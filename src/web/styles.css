@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+@source "./";
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-background text-foreground antialiased;
+}
+
+/* Variable placeholders inside displayed messages. */
+.var-token {
+  @apply rounded bg-accent-soft px-1 font-mono text-[0.85em] text-accent-soft-foreground;
+}
+.var-token[data-warn] {
+  @apply bg-warning-soft text-warning-soft-foreground;
+}

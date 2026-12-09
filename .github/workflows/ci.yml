@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+      # Build with Node (not Bun) to make sure the published package works under npx.
+      - run: bun run build
+
+      - name: Smoke test the built CLI under Node
+        run: |
+          node dist/cli.js --version
+          node dist/cli.js --project example --no-open --port 4747 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:4747/api/catalog > catalog.json && break
+            sleep 1
+          done
+          node -e 'const c = require("./catalog.json"); if (c.entries.length !== 11) throw new Error("unexpected catalog"); console.log("catalog ok:", c.entries.length, "keys")'
+          curl -sf http://localhost:4747/ | grep -q '<div id="root">'

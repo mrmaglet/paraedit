@@ -1,0 +1,56 @@
+# Keeps a prebuilt copy of the package on the `dist` branch, so paraedit can be
+# installed straight from GitHub without a build step:
+#   npm i -D github:mrmaglet/paraedit#dist
+#   bun add -d github:mrmaglet/paraedit#dist
+name: dist branch
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dist-branch
+  cancel-in-progress: false
+
+jobs:
+  dist:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run build
+
+      - name: Commit the build to the dist branch
+        env:
+          REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+        run: |
+          out="$RUNNER_TEMP/dist-branch"
+          # Keep the branch history, so lockfiles pinned to an older build keep working.
+          if ! git clone --quiet --depth 1 --branch dist "$REPO_URL" "$out"; then
+            git init --quiet -b dist "$out"
+            git -C "$out" remote add origin "$REPO_URL"
+          fi
+          find "$out" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -r dist README.md LICENSE "$out/"
+          # Installing from git needs no build: drop scripts (prepack) and devDependencies.
+          jq 'del(.scripts, .devDependencies)' package.json > "$out/package.json"
+          cd "$out"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes in the build."
+            exit 0
+          fi
+          git commit --quiet -m "Build ${GITHUB_SHA::7} from main"
+          git push --quiet origin dist
