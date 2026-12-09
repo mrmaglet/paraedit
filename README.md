@@ -78,7 +78,7 @@ Terms are separated by spaces, and all of them must match. Matching ignores case
 | `exempel.admin.` | only keys below `exempel.admin` |
 | `admin.users invite` | keys under `…admin.users…` that also contain "invite" in the key or text |
 
-When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
+When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. A folder shows the keys of its subfolders too; turn off *Show keys from subfolders* above the tree to see only the keys directly in it. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
 
 ### Message files
 

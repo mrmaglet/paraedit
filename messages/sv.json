@@ -21,6 +21,8 @@
   "tree": {
     "label": "Nyckelträd",
     "heading": "Struktur",
+    "hide_panel": "Dölj navigeringspanelen",
+    "show_panel": "Visa navigeringspanelen",
     "all_keys": "Alla nycklar",
     "expand": "Fäll ut",
     "collapse": "Fäll ihop",
@@ -28,6 +30,7 @@
     "filter_label": "Filtrera mappar",
     "filter_placeholder": "Filtrera mappar…",
     "no_folders": "Inga mappar matchar.",
+    "include_subfolders": "Visa nycklar från undermappar",
     "gaps_heading": "Saknade översättningar i {path}",
     "gaps_missing": "{count} saknas",
     "gaps_empty": "{count} tomma",
@@ -48,6 +51,7 @@
   },
   "empty": {
     "no_match": "Inga nycklar matchar.",
+    "only_in_subfolders": "Inga nycklar att visa direkt i mappen.",
     "clear": "Rensa sökning och filter"
   },
   "grid": {

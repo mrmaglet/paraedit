@@ -25,6 +25,14 @@ export const Folder = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+/** A window with a panel on its left. */
+export const PanelLeft = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M9 3v18" />
+  </svg>
+);
+
 export const Copy = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <rect width="14" height="14" x="8" y="8" rx="2" />

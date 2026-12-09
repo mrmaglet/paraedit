@@ -43,6 +43,8 @@ export const PAGE_SIZES = [0, 1000, 500, 100, 50, 20] as const;
 export type ViewState = {
   /** Namespace shown, e.g. "exempel.admin"; "" for all keys. */
   scope: string;
+  /** A namespace shows the keys of its sub-namespaces too (false: only the keys directly in it). */
+  recursive: boolean;
   query: string;
   filter: Filter;
   /** Locales hidden from the table. */
@@ -76,13 +78,14 @@ export type ViewState = {
   key: string;
 };
 
-const DEFAULT: ViewState = { scope: "", query: "", filter: "all", hidden: [], order: [], sort: undefined, size: 0, page: 1, groupSort: "asc", grouped: true, groups: {}, columns: {}, recordOrder: [], recordSort: "custom", recordBaseFirst: true, key: "" };
+const DEFAULT: ViewState = { scope: "", recursive: true, query: "", filter: "all", hidden: [], order: [], sort: undefined, size: 0, page: 1, groupSort: "asc", grouped: true, groups: {}, columns: {}, recordOrder: [], recordSort: "custom", recordBaseFirst: true, key: "" };
 
 function parse(hash: string): ViewState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const filter = params.get("filter");
   return {
     scope: params.get("scope") ?? "",
+    recursive: params.get("sub") !== "0",
     query: params.get("q") ?? "",
     filter: filter === "missing" || filter === "warnings" ? filter : "all",
     hidden: (params.get("hide") ?? "").split(",").filter(Boolean),
@@ -122,6 +125,7 @@ function parseSort(value: string | null): Sort | undefined {
 function serialize(state: ViewState): string {
   const params = new URLSearchParams();
   if (state.scope) params.set("scope", state.scope);
+  if (!state.recursive) params.set("sub", "0");
   if (state.query) params.set("q", state.query);
   if (state.filter !== "all") params.set("filter", state.filter);
   if (state.hidden.length) params.set("hide", state.hidden.join(","));
@@ -164,7 +168,7 @@ export function useViewState(): [ViewState, (patch: Partial<ViewState>) => void]
     const next = { ...current, ...patch };
     // A different selection of rows starts on its first page. (Not for group
     // filters: those are typed inside the grid, which a page change remounts.)
-    const reshaped = (["scope", "query", "filter", "columns", "sort", "size", "groupSort", "grouped"] as const).some(
+    const reshaped = (["scope", "recursive", "query", "filter", "columns", "sort", "size", "groupSort", "grouped"] as const).some(
       (k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(current[k]),
     );
     if (reshaped && !("page" in patch)) next.page = 1;

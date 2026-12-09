@@ -1,13 +1,23 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { SearchField, Tooltip } from "@heroui/react";
+import { Label, SearchField, Switch, Tooltip } from "@heroui/react";
 import { filterTree, type TreeNode } from "../../shared/filter.ts";
 import { ChevronRight, Folder } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
 import { m } from "../i18n.ts";
 
-/** Namespace tree from the JSON structure. Selecting a node scopes the table to it (recursively). */
-export function Sidebar(props: { tree: TreeNode; scope: string; onScope: (scope: string) => void; locales: string[] }) {
-  const { scope, onScope, locales } = props;
+/** Namespace tree from the JSON structure. Selecting a node scopes the table to it, with or without its subfolders. */
+export function Sidebar(props: {
+  tree: TreeNode;
+  scope: string;
+  onScope: (scope: string) => void;
+  locales: string[];
+  /** Folders show the keys of their subfolders too. */
+  recursive: boolean;
+  onRecursive: (recursive: boolean) => void;
+}) {
+  const { scope, onScope, locales, recursive, onRecursive } = props;
+  // Without folders in folders there is nothing to choose.
+  const nested = props.tree.children.some((child) => child.children.length > 0);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [filterText, setFilterText] = useState("");
   const deferred = useDeferredValue(filterText);
@@ -45,10 +55,21 @@ export function Sidebar(props: { tree: TreeNode; scope: string; onScope: (scope:
           </SearchField.Group>
         </SearchField>
       </div>
+      {nested && (
+        <Switch size="sm" isSelected={recursive} onChange={onRecursive} className="w-full px-3 pb-2">
+          <Switch.Content className="w-full justify-between gap-2">
+            <Label className="text-xs font-normal text-muted">{m["tree.include_subfolders"]()}</Label>
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Content>
+        </Switch>
+      )}
       <ul role="tree" className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3 text-sm">
         <Row
           label={m["tree.all_keys"]()}
           node={props.tree}
+          count={props.tree.count}
           depth={0}
           selected={scope === ""}
           expanded={undefined}
@@ -66,6 +87,7 @@ export function Sidebar(props: { tree: TreeNode; scope: string; onScope: (scope:
             open={isOpen}
             locales={locales}
             highlight={deferred.trim()}
+            recursive={recursive}
             onScope={onScope}
             onToggle={toggle}
           />
@@ -83,10 +105,11 @@ function Branch(props: {
   open: Set<string>;
   locales: string[];
   highlight: string;
+  recursive: boolean;
   onScope: (scope: string) => void;
   onToggle: (path: string) => void;
 }) {
-  const { node, depth, scope, open, locales, highlight, onScope, onToggle } = props;
+  const { node, depth, scope, open, locales, highlight, recursive, onScope, onToggle } = props;
   const hasChildren = node.children.length > 0;
   const expanded = hasChildren ? open.has(node.path) : undefined;
   return (
@@ -94,6 +117,7 @@ function Branch(props: {
       <Row
         label={node.name}
         node={node}
+        count={recursive ? node.count : node.direct}
         depth={depth}
         selected={scope === node.path}
         expanded={expanded}
@@ -113,6 +137,8 @@ function Branch(props: {
 function Row(props: {
   label: string;
   node: TreeNode;
+  /** Keys the table shows when this row is selected. */
+  count: number;
   depth: number;
   selected: boolean;
   expanded: boolean | undefined;
@@ -121,7 +147,7 @@ function Row(props: {
   onSelect: () => void;
   onToggle: () => void;
 }) {
-  const { label, node, depth, selected, expanded, locales, highlight, onSelect, onToggle } = props;
+  const { label, node, count, depth, selected, expanded, locales, highlight, onSelect, onToggle } = props;
   return (
     <li role="treeitem" aria-selected={selected} aria-expanded={expanded}>
       <div
@@ -156,7 +182,7 @@ function Row(props: {
         </button>
         {node.missing > 0 && <GapBadge node={node} label={label} locales={locales} />}
         {node.warnings > 0 && <WarningBadge node={node} label={label} locales={locales} />}
-        <span className="text-xs text-muted tabular-nums">{node.count}</span>
+        <span className="text-xs text-muted tabular-nums">{count}</span>
       </div>
     </li>
   );

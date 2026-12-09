@@ -32,9 +32,14 @@ export function lastSegment(key: string): string {
   return key.slice(key.lastIndexOf(".") + 1);
 }
 
-/** True when `key` is `scope` itself or anywhere below it. The empty scope contains everything. */
-export function inScope(key: string, scope: string): boolean {
-  return scope === "" || key === scope || key.startsWith(`${scope}.`);
+/**
+ * True when `key` is `scope` itself or anywhere below it; with `recursive`
+ * off, only when it is directly in it. The empty scope contains everything.
+ */
+export function inScope(key: string, scope: string, recursive = true): boolean {
+  if (scope === "") return true;
+  if (!recursive) return parentOf(key) === scope;
+  return key === scope || key.startsWith(`${scope}.`);
 }
 
 export type Issues = {
@@ -254,6 +259,8 @@ export type TreeNode = {
   children: TreeNode[];
   /** Number of keys at or below this node. */
   count: number;
+  /** Number of keys directly in this node, not in its sub-namespaces. */
+  direct: number;
   /** Number of keys at or below this node with missing/empty translations. */
   missing: number;
   /** Per locale: keys at or below this node with no message, and with an empty one. */
@@ -271,6 +278,7 @@ export function buildTree(entries: { key: string; missing: string[]; empty: stri
     path,
     children: [],
     count: 0,
+    direct: 0,
     missing: 0,
     gaps: {},
     warnings: 0,
@@ -301,6 +309,7 @@ export function buildTree(entries: { key: string; missing: string[]; empty: stri
       count(child, missing, empty, mismatch);
       current = child;
     }
+    current.direct++;
   }
   const sort = (n: TreeNode) => {
     n.children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));

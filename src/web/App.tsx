@@ -24,7 +24,7 @@ import { LanguageMenu } from "./components/LanguageMenu.tsx";
 import { FilesDialog } from "./components/FilesDialog.tsx";
 import { Flag } from "./components/Flag.tsx";
 import { Pager } from "./components/Pager.tsx";
-import { Folder } from "./components/icons.tsx";
+import { Folder, PanelLeft } from "./components/icons.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
@@ -38,12 +38,13 @@ export function App() {
   const columnsKey = JSON.stringify(view.columns);
   // The filter fields in each group's header row; can be hidden as they are busy to look at.
   const [groupFields, setGroupFields] = useStoredFlag("groupFilterFields", true);
+  const [sidebarOpen, setSidebarOpen] = useStoredFlag("sidebar", true);
   const [filesOpen, setFilesOpen] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
   // filter (e.g. "Missing"), so a row doesn't vanish right after you fill it in.
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
-  useEffect(() => setPinned(new Set()), [view.scope, view.query, view.filter, groupsKey, columnsKey]);
+  useEffect(() => setPinned(new Set()), [view.scope, view.recursive, view.query, view.filter, groupsKey, columnsKey]);
 
   const ordered = useMemo(() => (catalog ? orderLocales(catalog.locales, view.order) : []), [catalog, view.order]);
   const locales = useMemo(
@@ -102,14 +103,14 @@ export function App() {
 
   const counts = useMemo(() => {
     const scoped = analysed.filter(
-      ({ entry }) => inScope(entry.key, view.scope) && matchesSearch(entry) && passesGroups(entry),
+      ({ entry }) => inScope(entry.key, view.scope, view.recursive) && matchesSearch(entry) && passesGroups(entry),
     );
     return {
       all: scoped.length,
       missing: scoped.filter(({ issues }) => hasMissing(issues)).length,
       warnings: scoped.filter(({ issues }) => hasWarnings(issues)).length,
     };
-  }, [analysed, view.scope, matchesSearch, passesGroups]);
+  }, [analysed, view.scope, view.recursive, matchesSearch, passesGroups]);
 
   // The pipeline: scope → search and filter → group filters → grouping → sort → page.
   // Before the group filters, to count each group's rows for its header.
@@ -117,9 +118,9 @@ export function App() {
     () =>
       analysed.filter(
         ({ entry, issues }) =>
-          inScope(entry.key, view.scope) && (pinned.has(entry.key) || (matchesSearch(entry) && passesFilter(issues, view.filter))),
+          inScope(entry.key, view.scope, view.recursive) && (pinned.has(entry.key) || (matchesSearch(entry) && passesFilter(issues, view.filter))),
       ),
-    [analysed, view.scope, view.filter, matchesSearch, pinned],
+    [analysed, view.scope, view.recursive, view.filter, matchesSearch, pinned],
   );
 
   // A sort column that is hidden (or gone) falls back to key order.
@@ -242,6 +243,15 @@ export function App() {
       </div>
     );
   }
+
+  // An empty table because the keys are all in subfolders, which are left out.
+  const onlyInSubfolders =
+    rows.length === 0 &&
+    !view.recursive &&
+    analysed.some(
+      ({ entry, issues }) =>
+        inScope(entry.key, view.scope) && matchesSearch(entry) && passesFilter(issues, view.filter) && passesGroups(entry),
+    );
 
   const scopeSegments = view.scope ? view.scope.split(".") : [];
   const projectName = catalog.projectPath.split(/[\\/]/).slice(-2).join("/");
@@ -374,12 +384,38 @@ export function App() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-64 shrink-0 border-r border-separator bg-background-secondary md:block">
-          <Sidebar tree={tree} scope={view.scope} locales={locales} onScope={(scope) => setView({ scope })} />
+        {/* Stays mounted when hidden, so its open folders and filter are kept. The content has a fixed
+            width and is aligned right: it slides out to the left instead of being squeezed. */}
+        <aside
+          id="sidebar"
+          inert={!sidebarOpen}
+          className={`hidden shrink-0 justify-end overflow-clip transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex ${sidebarOpen ? "w-64" : "w-0"}`}
+        >
+          <div className="w-64 shrink-0 border-r border-separator bg-background-secondary">
+            <Sidebar
+              tree={tree}
+              scope={view.scope}
+              locales={locales}
+              onScope={(scope) => setView({ scope })}
+              recursive={view.recursive}
+              onRecursive={(recursive) => setView({ recursive })}
+            />
+          </div>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="flex items-center gap-3 border-b border-separator px-4 py-2">
+            <button
+              type="button"
+              aria-expanded={sidebarOpen}
+              aria-controls="sidebar"
+              aria-label={m["tree.label"]()}
+              title={sidebarOpen ? m["tree.hide_panel"]() : m["tree.show_panel"]()}
+              className="-mx-1 hidden size-7 shrink-0 place-items-center rounded text-muted hover:bg-default hover:text-foreground md:grid"
+              onClick={() => setSidebarOpen(!sidebarOpen)}
+            >
+              <PanelLeft className="size-4" />
+            </button>
             <Breadcrumbs onAction={(key) => setView({ scope: String(key) === "__root" ? "" : String(key) })}>
               <Breadcrumbs.Item id="__root">{m["tree.all_keys"]()}</Breadcrumbs.Item>
               {scopeSegments.map((segment, i) => {
@@ -502,6 +538,15 @@ export function App() {
               onOpen={openRecord}
               initialKey={returnTo.current}
             />
+          ) : onlyInSubfolders ? (
+            <div className="grid flex-1 place-items-center p-8 text-center text-muted">
+              <div>
+                <p className="mb-3">{m["empty.only_in_subfolders"]()}</p>
+                <Button variant="secondary" size="sm" onPress={() => setView({ recursive: true })}>
+                  <span className="btn-label">{m["tree.include_subfolders"]()}</span>
+                </Button>
+              </div>
+            </div>
           ) : (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">
               <div>

@@ -79,6 +79,22 @@ test("inScope is recursive and segment-aware", () => {
   expect(inScope("anything", "")).toBe(true);
 });
 
+test("inScope without recursion takes only the keys directly in the namespace", () => {
+  expect(inScope("exempel.admin.title", "exempel.admin", false)).toBe(true);
+  expect(inScope("exempel.admin.users.title", "exempel.admin", false)).toBe(false);
+  expect(inScope("exempel.admin", "exempel.admin", false)).toBe(false);
+  expect(inScope("exempel.administration.x", "exempel.admin", false)).toBe(false);
+  expect(inScope("a.b.c", "", false)).toBe(true);
+});
+
+test("buildTree counts the keys directly in a namespace apart from those below it", () => {
+  const tree = buildTree(["top", "a.x", "a.b.y", "a.b.z"].map((key) => ({ key, missing: [], empty: [] })));
+  const a = tree.children[0]!;
+  expect([tree.count, tree.direct]).toEqual([4, 1]);
+  expect([a.count, a.direct]).toEqual([3, 1]);
+  expect([a.children[0]!.count, a.children[0]!.direct]).toEqual([2, 2]);
+});
+
 test("entryIssues", () => {
   const issues = (key: string) => entryIssues(entries.find((e) => e.key === key)!, ["sv", "en", "de"], "sv");
   expect(issues("exempel.admin.users.invite")).toEqual({

@@ -21,6 +21,8 @@
   "tree": {
     "label": "Key tree",
     "heading": "Structure",
+    "hide_panel": "Hide the navigation panel",
+    "show_panel": "Show the navigation panel",
     "all_keys": "All keys",
     "expand": "Expand",
     "collapse": "Collapse",
@@ -28,6 +30,7 @@
     "filter_label": "Filter folders",
     "filter_placeholder": "Filter folders…",
     "no_folders": "No folders match.",
+    "include_subfolders": "Show keys from subfolders",
     "gaps_heading": "Missing translations in {path}",
     "gaps_missing": "{count} missing",
     "gaps_empty": "{count} empty",
@@ -48,6 +51,7 @@
   },
   "empty": {
     "no_match": "No keys match.",
+    "only_in_subfolders": "No keys to show directly in this folder.",
     "clear": "Clear search and filters"
   },
   "grid": {
