@@ -6,13 +6,19 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%234f46e5'/><text x='16' y='22' font-size='16' font-family='system-ui' font-weight='700' text-anchor='middle' fill='white'>Pa</text></svg>" />
     <title>paraedit</title>
     <script>
-      // Follow the OS colour scheme before first paint.
+      // Set the colour scheme before first paint: the one picked with the theme
+      // button (see ThemeToggle.tsx), otherwise the OS's.
       const dark = matchMedia("(prefers-color-scheme: dark)");
-      const apply = () => document.documentElement.classList.toggle("dark", dark.matches);
+      const apply = () => {
+        const picked = localStorage.getItem("paraedit.theme");
+        document.documentElement.classList.toggle("dark", picked ? picked === "dark" : dark.matches);
+      };
       apply();
       dark.addEventListener("change", apply);
+      // Picked in another tab.
+      addEventListener("storage", apply);
     </script>
-    <script type="module" crossorigin src="/assets/index-ChhYBKCE.js"></script>
+    <script type="module" crossorigin src="/assets/index-qpvFGbI5.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-D2lsRagk.css">
   </head>
   <body>

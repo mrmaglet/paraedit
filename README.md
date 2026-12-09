@@ -99,7 +99,7 @@ npm run translations -- --project apps/web/project.inlang
 | **Live reload** | Picks up changes from git or your editor. |
 | **Small diffs** | Keeps the order and nesting of your files, and uses your Prettier config if you have one. |
 | **Shareable views** | Search, sort and filters are kept in the URL. |
-| **Light and dark** | Follows your system. The interface is in English and Swedish. |
+| **Light and dark** | Follows your system, or switch with the button in the footer. The interface is in English and Swedish. |
 
 The [guide](docs/guide.md) covers search, message syntax and variants in detail.
 
