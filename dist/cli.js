@@ -9,39 +9,180 @@ import { loadProjectFromDirectory, saveProjectToDirectory } from "@inlang/sdk";
 import { createRequire } from "node:module";
 import http from "node:http";
 // src/shared/text.ts
-var IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/** Variable names: what Paraglide turns into an input property. */
+var NAME$1 = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+/** Formatter names, e.g. number, datetime, icu:pound. */
+var FUNCTION = /^[\p{L}_][\p{L}\p{N}_:.-]*$/u;
+/** Option names, e.g. minimumFractionDigits, u:locale. */
+var OPTION = /^[\p{L}_][\p{L}\p{N}_:.-]*$/u;
 /** A malformed message. `code` and `text` let the UI show a translated explanation. */
 var TextSyntaxError = class extends Error {
 	code;
 	text;
 	constructor(code, text) {
-		super(code === "unclosed" ? "A { has no matching }. Write \\{ for a literal brace." : code === "unopened" ? "A } has no matching {. Write \\} for a literal brace." : `${text} is not a valid variable name. Write \\{ for a literal brace.`);
+		super(code === "unclosed" ? "A { has no matching }. Write \\{ for a literal brace." : code === "unopened" ? "A } has no matching {. Write \\} for a literal brace." : code === "invalid_variable" ? `${text} is not a valid variable name. Write \\{ for a literal brace.` : code === "invalid_expression" ? `${text} is not a valid placeholder. Write {name} or {name: function option=value}.` : `${text} is not valid markup. Write {#tag}…{/tag} or {#tag/}.`);
 		this.code = code;
 		this.text = text;
 	}
 };
-function isSimplePattern(pattern) {
-	return pattern.every((node) => node.type === "text" || node.type === "expression" && node["annotation"] === void 0 && node["arg"]?.type === "variable-reference");
-}
 function escapeText(value) {
 	return value.replace(/[\\{}]/g, (c) => `\\${c}`);
 }
-/** Pattern → editable text. Non-simple nodes are rendered for display only. */
-function patternToText(pattern) {
-	return pattern.map(nodeToText).join("");
-}
-function nodeToText(node) {
-	if (node.type === "text") return escapeText(String(node["value"] ?? ""));
-	if (node.type === "expression") {
-		const arg = node["arg"];
-		const argText = arg?.type === "variable-reference" ? arg.name ?? "" : `|${arg?.value ?? ""}|`;
-		const annotation = node["annotation"];
-		return annotation?.name ? `{${argText}: ${annotation.name}}` : `{${argText}}`;
+/** Index of the `}` closing the placeholder opened at `open`, skipping |quoted| literals; -1 if none. */
+function closingBrace(text, open) {
+	let quoted = false;
+	for (let i = open + 1; i < text.length; i++) {
+		const c = text[i];
+		if (quoted && c === "\\") {
+			i++;
+			continue;
+		}
+		if (c === "|") quoted = !quoted;
+		else if (c === "{" && !quoted) return -1;
+		else if (c === "}" && !quoted) return i;
 	}
-	if (node.type === "markup-start") return `{#${String(node["name"])}}`;
-	if (node.type === "markup-end") return `{/${String(node["name"])}}`;
-	if (node.type === "markup-standalone") return `{#${String(node["name"])}/}`;
-	return "{…}";
+	return -1;
+}
+/** Reads a |quoted| literal starting at `at` (on the opening bar). */
+function readQuoted(text, at) {
+	let value = "";
+	for (let i = at + 1; i < text.length; i++) {
+		const c = text[i];
+		if (c === "\\" && (text[i + 1] === "|" || text[i + 1] === "\\" || text[i + 1] === "}" || text[i + 1] === "{")) {
+			value += text[i + 1];
+			i++;
+		} else if (c === "|") return {
+			value,
+			next: i + 1
+		};
+		else value += c;
+	}
+}
+/** Options after a function or markup name: ` a=1 b=$x c=|two words|`. Undefined if malformed. */
+function parseOptions(rest) {
+	const options = [];
+	const attributes = [];
+	let standalone = false;
+	let i = 0;
+	const skip = () => {
+		while (i < rest.length && /\s/.test(rest[i])) i++;
+	};
+	while (true) {
+		skip();
+		if (i >= rest.length) break;
+		if (rest[i] === "/" && rest.slice(i + 1).trim() === "") {
+			standalone = true;
+			break;
+		}
+		const attribute = rest[i] === "@";
+		if (attribute) i++;
+		const name = /^[^\s=|{}$@/]+/.exec(rest.slice(i))?.[0];
+		if (!name || !OPTION.test(name)) return void 0;
+		i += name.length;
+		skip();
+		if (rest[i] !== "=") {
+			if (!attribute) return void 0;
+			attributes.push({
+				name,
+				value: true
+			});
+			continue;
+		}
+		i++;
+		skip();
+		let value;
+		if (rest[i] === "|") {
+			const quoted = readQuoted(rest, i);
+			if (!quoted) return void 0;
+			value = {
+				type: "literal",
+				value: quoted.value
+			};
+			i = quoted.next;
+		} else {
+			const token = /^[^\s|{}]+/.exec(rest.slice(i))?.[0];
+			if (!token) return void 0;
+			const bare = token.endsWith("/") && rest.slice(i + token.length).trim() === "" ? token.slice(0, -1) : token;
+			if (token.startsWith("$")) {
+				const ref = bare.slice(1);
+				if (!NAME$1.test(ref)) return void 0;
+				value = {
+					type: "variable-reference",
+					name: ref
+				};
+			} else {
+				if (!bare) return void 0;
+				value = {
+					type: "literal",
+					value: bare
+				};
+			}
+			i += bare.length;
+		}
+		if (attribute) {
+			if (value.type !== "literal") return void 0;
+			attributes.push({
+				name,
+				value
+			});
+		} else options.push({
+			name,
+			value
+		});
+	}
+	return {
+		options,
+		attributes,
+		standalone
+	};
+}
+/** One placeholder's inside (between the braces) as a pattern node. Throws TextSyntaxError. */
+function parsePlaceholder(body) {
+	const raw = `{${body}}`;
+	const inner = body.trim();
+	if (inner.startsWith("#") || inner.startsWith("/")) {
+		const end = inner.startsWith("/");
+		const name = /^[^\s=/@|{}]+/.exec(inner.slice(1))?.[0];
+		if (!name || !FUNCTION.test(name)) throw new TextSyntaxError("invalid_markup", raw);
+		const parsed = parseOptions(inner.slice(1 + name.length));
+		if (!parsed || end && parsed.standalone) throw new TextSyntaxError("invalid_markup", raw);
+		return {
+			type: end ? "markup-end" : parsed.standalone ? "markup-standalone" : "markup-start",
+			name,
+			...parsed.options.length ? { options: parsed.options } : {},
+			...parsed.attributes.length ? { attributes: parsed.attributes } : {}
+		};
+	}
+	const annotated = /^\$?([^\s:|{}=$]+)\s*:\s*([^\s=|{}$]+)([\s\S]*)$/u.exec(inner);
+	if (annotated) {
+		const [, name, fn, rest] = annotated;
+		if (!NAME$1.test(name)) throw new TextSyntaxError("invalid_variable", raw);
+		if (!FUNCTION.test(fn)) throw new TextSyntaxError("invalid_expression", raw);
+		if (rest && !/^\s/.test(rest)) throw new TextSyntaxError("invalid_expression", raw);
+		const parsed = parseOptions(rest);
+		if (!parsed || parsed.attributes.length || parsed.standalone) throw new TextSyntaxError("invalid_expression", raw);
+		return {
+			type: "expression",
+			arg: {
+				type: "variable-reference",
+				name
+			},
+			annotation: {
+				type: "function-reference",
+				name: fn,
+				options: parsed.options
+			}
+		};
+	}
+	const name = inner.startsWith("$") ? inner.slice(1) : inner;
+	if (!NAME$1.test(name)) throw new TextSyntaxError("invalid_variable", raw);
+	return {
+		type: "expression",
+		arg: {
+			type: "variable-reference",
+			name
+		}
+	};
 }
 /** Editable text → pattern. Throws TextSyntaxError for malformed input. */
 function textToPattern(text) {
@@ -63,18 +204,11 @@ function textToPattern(text) {
 				i++;
 			} else buffer += c;
 		} else if (c === "{") {
-			const end = text.indexOf("}", i + 1);
+			const end = closingBrace(text, i);
 			if (end === -1) throw new TextSyntaxError("unclosed");
-			const name = text.slice(i + 1, end).trim();
-			if (!IDENTIFIER.test(name)) throw new TextSyntaxError("invalid_variable", text.slice(i, end + 1));
+			const node = parsePlaceholder(text.slice(i + 1, end));
 			flush();
-			out.push({
-				type: "expression",
-				arg: {
-					type: "variable-reference",
-					name
-				}
-			});
+			out.push(node);
 			i = end;
 		} else if (c === "}") throw new TextSyntaxError("unopened");
 		else buffer += c;
@@ -82,15 +216,314 @@ function textToPattern(text) {
 	flush();
 	return out;
 }
-/** Variable names in a pattern, in order of first appearance. */
+function optionLiteral(value) {
+	return /^[^\s|\\{}$][^\s|\\{}]*$/.test(value) ? value : `|${escapeQuoted(value)}|`;
+}
+function escapeQuoted(value) {
+	return value.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/}/g, "\\}");
+}
+function formatOption(option, markup = false) {
+	if (option.value.type === "variable-reference") return `${option.name}=$${option.value.name}`;
+	return `${option.name}=${markup ? `|${escapeQuoted(option.value.value)}|` : optionLiteral(option.value.value)}`;
+}
+function annotationToText(annotation) {
+	return [annotation.name, ...annotation.options.map((o) => formatOption(o))].join(" ");
+}
+function nodeToText(node) {
+	if (node.type === "text") return escapeText(String(node.value ?? ""));
+	if (node.type === "expression") {
+		const { arg, annotation } = node;
+		const argText = arg?.type === "variable-reference" ? arg.name : `|${escapeQuoted(String(arg?.value ?? ""))}|`;
+		return annotation ? `{${argText}: ${annotationToText({
+			...annotation,
+			options: annotation.options ?? []
+		})}}` : `{${argText}}`;
+	}
+	if (node.type === "markup-start" || node.type === "markup-end" || node.type === "markup-standalone") {
+		const markup = node;
+		const meta = [...(markup.options ?? []).map((o) => formatOption(o, true)), ...(markup.attributes ?? []).map((a) => a.value === true ? `@${a.name}` : `@${a.name}=|${escapeQuoted(a.value.value)}|`)].join(" ");
+		const prefix = node.type === "markup-end" ? "/" : "#";
+		const body = meta ? `${markup.name} ${meta}` : markup.name;
+		return node.type === "markup-standalone" ? `{${prefix}${body}/}` : `{${prefix}${body}}`;
+	}
+	return "{…}";
+}
+/** Pattern → editable text. */
+function patternToText(pattern) {
+	return pattern.map(nodeToText).join("");
+}
+/**
+* True when paraedit can write the pattern back as it is: everything the
+* message-format plugin can serialize. Literal arguments (`{|x| :fn}`), which
+* other plugins may create, can't be.
+*/
+function isEditablePattern(pattern) {
+	return pattern.every((node) => {
+		if (node.type === "text") return true;
+		if (node.type === "expression") return node.arg?.type === "variable-reference";
+		return node.type === "markup-start" || node.type === "markup-end" || node.type === "markup-standalone";
+	});
+}
+/** Variable names a pattern reads (arguments and $options), in order of first appearance. */
 function patternVariables(pattern) {
 	const names = /* @__PURE__ */ new Set();
-	for (const node of pattern) {
-		if (node.type !== "expression") continue;
-		const arg = node["arg"];
+	for (const node of pattern) if (node.type === "expression") {
+		const { arg, annotation } = node;
 		if (arg?.type === "variable-reference" && arg.name) names.add(arg.name);
+		for (const o of annotation?.options ?? []) if (o.value.type === "variable-reference") names.add(o.value.name);
+	} else if (node.type.startsWith("markup")) {
+		for (const o of node.options ?? []) if (o.value.type === "variable-reference") names.add(o.value.name);
 	}
 	return [...names];
+}
+/** Splits text into tokens without throwing: malformed placeholders become "error" tokens. */
+function tokenize(text) {
+	const tokens = [];
+	let buffer = "";
+	let bufferStart = 0;
+	const flush = (at) => {
+		if (buffer) tokens.push({
+			kind: "text",
+			raw: buffer,
+			start: bufferStart
+		});
+		buffer = "";
+		bufferStart = at;
+	};
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (c === "\\" && (text[i + 1] === "{" || text[i + 1] === "}" || text[i + 1] === "\\")) {
+			flush(i);
+			tokens.push({
+				kind: "escape",
+				raw: text.slice(i, i + 2),
+				start: i
+			});
+			i++;
+			bufferStart = i + 1;
+		} else if (c === "{") {
+			flush(i);
+			const end = closingBrace(text, i);
+			if (end === -1) {
+				const next = text.indexOf("{", i + 1);
+				const stop = next === -1 ? text.length : next;
+				tokens.push({
+					kind: "error",
+					raw: text.slice(i, stop),
+					start: i,
+					code: "unclosed"
+				});
+				i = stop - 1;
+			} else {
+				const raw = text.slice(i, end + 1);
+				try {
+					const node = parsePlaceholder(text.slice(i + 1, end));
+					tokens.push(node.type === "expression" ? {
+						kind: "expression",
+						raw,
+						start: i,
+						node
+					} : {
+						kind: "markup",
+						raw,
+						start: i,
+						node
+					});
+				} catch (e) {
+					tokens.push({
+						kind: "error",
+						raw,
+						start: i,
+						code: e instanceof TextSyntaxError ? e.code : "invalid_expression"
+					});
+				}
+				i = end;
+			}
+			bufferStart = i + 1;
+		} else if (c === "}") {
+			flush(i);
+			tokens.push({
+				kind: "error",
+				raw: "}",
+				start: i,
+				code: "unopened"
+			});
+			bufferStart = i + 1;
+		} else {
+			if (!buffer) bufferStart = i;
+			buffer += c;
+		}
+	}
+	flush(text.length);
+	return tokens;
+}
+// src/shared/message.ts
+var CATEGORY_ORDER = [
+	"zero",
+	"one",
+	"two",
+	"few",
+	"many",
+	"other"
+];
+function localOf(name, declarations) {
+	const d = declarations.find((d) => d.name === name && d.type === "local-variable");
+	return d?.type === "local-variable" ? d : void 0;
+}
+/** How a selector picks: follows derived variables back to the input they read. */
+function selectorInfo(name, declarations) {
+	let current = name;
+	let plural;
+	const seen = /* @__PURE__ */ new Set();
+	while (!seen.has(current)) {
+		seen.add(current);
+		const local = localOf(current, declarations);
+		if (!local) {
+			if (plural) return {
+				name,
+				kind: plural.ordinal ? "ordinal" : "plural",
+				input: current,
+				offset: plural.offset
+			};
+			return {
+				name,
+				kind: "value",
+				input: current,
+				offset: 0
+			};
+		}
+		const { arg, annotation } = local.value;
+		if (arg.type !== "variable-reference") break;
+		if (annotation?.name === "plural" && !plural) {
+			const option = (o) => {
+				const v = annotation.options.find((x) => x.name === o)?.value;
+				return v?.type === "literal" ? v.value : void 0;
+			};
+			plural = {
+				ordinal: option("type") === "ordinal",
+				offset: Number(option("offset") ?? 0) || 0
+			};
+		} else if (annotation) return {
+			name,
+			kind: "other",
+			input: arg.name,
+			offset: 0
+		};
+		current = arg.name;
+	}
+	return {
+		name,
+		kind: "other",
+		input: void 0,
+		offset: 0
+	};
+}
+/** The input variables a variable depends on, through derived variables and $options. */
+function inputsOf(name, declarations, seen = /* @__PURE__ */ new Set()) {
+	if (seen.has(name)) return [];
+	seen.add(name);
+	const local = localOf(name, declarations);
+	if (!local) return [name];
+	const refs = [];
+	if (local.value.arg.type === "variable-reference") refs.push(local.value.arg.name);
+	for (const o of local.value.annotation?.options ?? []) if (o.value.type === "variable-reference") refs.push(o.value.name);
+	return [...new Set(refs.flatMap((r) => inputsOf(r, declarations, seen)))];
+}
+/** Input variables a message reads: in its texts, its selectors, and the derived variables those use. */
+function draftVariables(draft, declarations) {
+	const names = /* @__PURE__ */ new Set();
+	const add = (n) => inputsOf(n, declarations).forEach((i) => names.add(i));
+	const texts = draft.variants ? draft.variants.map((v) => v.text) : [draft.text ?? ""];
+	for (const text of texts) try {
+		patternVariables(textToPattern(text)).forEach(add);
+	} catch {
+		for (const t of tokenize(text)) if (t.kind === "expression") patternVariables([t.node]).forEach(add);
+	}
+	for (const s of draft.selectors ?? []) add(s);
+	return [...names];
+}
+/** Every variable name a message refers to directly: in texts, $options and selectors. */
+function directReferences(draft) {
+	const names = new Set(draft.selectors);
+	for (const v of draft.variants) try {
+		patternVariables(textToPattern(v.text)).forEach((n) => names.add(n));
+	} catch {}
+	return [...names];
+}
+/**
+* The declarations a set of messages needs: the given ones, plus an input for
+* every name used but not declared, minus derived variables nothing uses any
+* more. (A stale derived variable makes the plugin write every language as a
+* variant array.)
+*/
+function settleDeclarations(declarations, messages) {
+	const used = /* @__PURE__ */ new Set();
+	const visit = (name) => {
+		if (used.has(name)) return;
+		used.add(name);
+		const local = localOf(name, declarations);
+		if (!local) return;
+		if (local.value.arg.type === "variable-reference") visit(local.value.arg.name);
+		for (const o of local.value.annotation?.options ?? []) if (o.value.type === "variable-reference") visit(o.value.name);
+	};
+	for (const m of messages) directReferences(m).forEach(visit);
+	const kept = declarations.filter((d) => d.type === "input-variable" || used.has(d.name));
+	const declared = new Set(kept.map((d) => d.name));
+	const added = [...used].filter((n) => !declared.has(n)).map((name) => ({
+		type: "input-variable",
+		name
+	}));
+	return [...kept, ...added];
+}
+/**
+* True for the variant used when nothing else matches: `*` on every selector.
+* "other" counts too: it is the plural category every language has, and files
+* often write `countPlural=other` for the fallback.
+*/
+function isFallback(variant, selectors) {
+	return selectors.every((s) => {
+		const value = variant.match[s] ?? "*";
+		return value === "*" || value === "other";
+	});
+}
+/** Display order: exact values first, then plural categories in CLDR order, then the fallback. */
+function sortVariants(variants, selectors, declarations) {
+	const kinds = selectors.map((s) => selectorInfo(s, declarations).kind);
+	const rank = (v) => selectors.map((s, i) => {
+		const value = v.match[s] ?? "*";
+		if (value === "*") return 100;
+		const k = kinds[i];
+		if (k === "plural" || k === "ordinal") {
+			const at = CATEGORY_ORDER.indexOf(value);
+			return at === -1 ? 0 : 10 + at;
+		}
+		return 0;
+	});
+	return variants.map((variant, index) => ({
+		variant,
+		index,
+		rank: rank(variant)
+	})).sort((a, b) => {
+		for (let i = 0; i < selectors.length; i++) {
+			const d = a.rank[i] - b.rank[i];
+			if (d) return d;
+		}
+		return a.index - b.index;
+	}).map((x) => x.variant);
+}
+/** The variant that stands for the message: the fallback, else the first. */
+function representative(variants, selectors) {
+	return variants.find((v) => isFallback(v, selectors)) ?? variants[0];
+}
+/** A plain message as a draft. */
+function plainDraft(text) {
+	return {
+		selectors: [],
+		variants: [{
+			match: {},
+			text
+		}]
+	};
 }
 // src/server/format.ts
 var loaded = /* @__PURE__ */ new Map();
@@ -300,55 +733,94 @@ var ProjectStore = class {
 			});
 		}
 	}
-	async #save({ key, locale, text }) {
-		const owner = this.#owners.get(key);
-		const source = this.#sources[owner?.locales.get(locale) ?? owner?.key ?? 0];
-		if (!source) throw new Error("Project is not loaded");
-		const project = source.project;
-		if (!(await project.settings.get()).locales.includes(locale)) throw new UserError("unknown_locale", `Unknown language: ${locale}`, { locale });
-		const pattern = textToPattern(text);
-		const db = project.db;
-		const bundle = await db.selectFrom("inlang_bundle").select(["id", "declarations"]).where("id", "=", key).executeTakeFirst();
-		if (!bundle) throw new UserError("unknown_key", `Unknown key: ${key}`, { key });
-		const message = await db.selectFrom("inlang_message").select(["id", "selectors"]).where("bundle_id", "=", key).where("locale", "=", locale).executeTakeFirst();
-		if (message) {
-			const variants = await db.selectFrom("inlang_variant").select([
-				"id",
-				"matches",
-				"pattern"
-			]).where("message_id", "=", message.id).execute();
-			const only = variants[0];
-			if (variants.length !== 1 || !only || message.selectors.length > 0 || only.matches.length > 0 || !isSimplePattern(only.pattern)) throw new UserError("not_editable", "This message has variants or functions and can't be edited in paraedit yet.");
-			await db.updateTable("inlang_variant").set({ pattern }).where("id", "=", only.id).execute();
+	async #save(request) {
+		const current = this.#catalog?.entries.find((e) => e.key === request.key);
+		if (!current) throw new UserError("unknown_key", `Unknown key: ${request.key}`, { key: request.key });
+		let messages;
+		let declarations;
+		if ("messages" in request) {
+			messages = validateMessages(request.messages);
+			declarations = request.declarations === void 0 ? void 0 : validateDeclarations(request.declarations);
 		} else {
-			const created = await db.insertInto("inlang_message").values({
-				bundle_id: key,
-				locale
-			}).returning("id").executeTakeFirstOrThrow();
-			await db.insertInto("inlang_variant").values({
-				message_id: created.id,
-				pattern
-			}).execute();
+			const cell = current.cells[request.locale];
+			if (cell?.variants || cell?.editable === false) throw new UserError("not_editable", "This message has variants; save it with its variants.");
+			textToPattern(request.text);
+			messages = { [request.locale]: plainDraft(request.text) };
 		}
-		const declared = new Set(bundle.declarations.map((d) => d.name));
-		const added = patternVariables(pattern).filter((name) => !declared.has(name));
-		if (added.length > 0) await db.updateTable("inlang_bundle").set({ declarations: [...bundle.declarations, ...added.map((name) => ({
-			type: "input-variable",
-			name
-		}))] }).where("id", "=", key).execute();
+		const after = new Map(Object.entries(current.cells).map(([l, cell]) => [l, cellDraft(cell)]));
+		for (const [locale, draft] of Object.entries(messages)) after.set(locale, draft);
+		const settled = settleDeclarations(declarations ?? current.declarations, [...after.values()]);
+		const owner = this.#owners.get(request.key);
+		const bySource = /* @__PURE__ */ new Map();
+		for (const locale of Object.keys(messages)) {
+			const index = owner?.locales.get(locale) ?? owner?.key ?? 0;
+			bySource.set(index, [...bySource.get(index) ?? [], locale]);
+		}
+		if (owner && !bySource.has(owner.key)) bySource.set(owner.key, []);
+		for (const [index, locales] of bySource) {
+			const source = this.#sources[index];
+			if (!source) throw new Error("Project is not loaded");
+			const settings = await source.project.settings.get();
+			for (const locale of locales) if (!settings.locales.includes(locale)) throw new UserError("unknown_locale", `Unknown language: ${locale}`, { locale });
+		}
 		const before = this.#readFiles(this.#messageFiles());
-		const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
-		await saveProjectToDirectory({
-			project,
-			path: dir,
-			fs
-		});
+		for (const [index, locales] of bySource) {
+			const source = this.#sources[index];
+			const db = source.project.db;
+			if (!await db.selectFrom("inlang_bundle").select(["id"]).where("id", "=", request.key).executeTakeFirst()) {
+				if (locales.length === 0) continue;
+				throw new UserError("unknown_key", `Unknown key: ${request.key}`, { key: request.key });
+			}
+			await db.updateTable("inlang_bundle").set({ declarations: settled }).where("id", "=", request.key).execute();
+			for (const locale of locales) {
+				const draft = messages[locale];
+				const selectors = draft.selectors.map((name) => ({
+					type: "variable-reference",
+					name
+				}));
+				const existing = await db.selectFrom("inlang_message").select(["id"]).where("bundle_id", "=", request.key).where("locale", "=", locale).executeTakeFirst();
+				let messageId;
+				if (existing) {
+					messageId = existing.id;
+					await db.updateTable("inlang_message").set({ selectors }).where("id", "=", messageId).execute();
+					await db.deleteFrom("inlang_variant").where("message_id", "=", messageId).execute();
+				} else messageId = (await db.insertInto("inlang_message").values({
+					bundle_id: request.key,
+					locale,
+					selectors
+				}).returning("id").executeTakeFirstOrThrow()).id;
+				for (const variant of draft.variants) {
+					const matches = draft.selectors.map((key) => {
+						const value = variant.match[key] ?? "*";
+						return value === "*" ? {
+							type: "catchall-match",
+							key
+						} : {
+							type: "literal-match",
+							key,
+							value
+						};
+					});
+					await db.insertInto("inlang_variant").values({
+						message_id: messageId,
+						matches,
+						pattern: textToPattern(variant.text)
+					}).execute();
+				}
+			}
+			const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
+			await saveProjectToDirectory({
+				project: source.project,
+				path: dir,
+				fs
+			});
+		}
 		const changed = [...this.#readFiles(this.#messageFiles())].filter(([file, content]) => content !== null && content !== before.get(file));
 		for (const [file] of changed) await formatWithProjectPrettier(file);
 		this.#catalog = await this.#buildCatalog();
 		this.#takeSnapshot();
-		const entry = this.#catalog.entries.find((e) => e.key === key);
-		if (!entry) throw new Error(`Key disappeared after save: ${key}`);
+		const entry = this.#catalog.entries.find((e) => e.key === request.key);
+		if (!entry) throw new Error(`Key disappeared after save: ${request.key}`);
 		return {
 			entry,
 			revision: this.#catalog.revision
@@ -365,7 +837,7 @@ var ProjectStore = class {
 		for (const [index, source] of this.#sources.entries()) {
 			const db = source.project.db;
 			const [bundles, messages, variants, sourceErrors] = await Promise.all([
-				db.selectFrom("inlang_bundle").select(["id"]).execute(),
+				db.selectFrom("inlang_bundle").select(["id", "declarations"]).execute(),
 				db.selectFrom("inlang_message").select([
 					"id",
 					"bundle_id",
@@ -383,18 +855,22 @@ var ProjectStore = class {
 			for (const e of sourceErrors) errors.push(e.message || String(e));
 			const variantsByMessage = Map.groupBy(variants, (v) => v.message_id);
 			const bundleIds = new Set(bundles.map((b) => b.id));
+			const declarationsOf = new Map(bundles.map((b) => [b.id, b.declarations ?? []]));
 			for (const id of bundleIds) {
 				if (entries.has(id)) {
 					errors.push(`The key "${id}" is in the files of both ${entries.get(id).source} and ${source.pattern}; paraedit edits the first.`);
 					continue;
 				}
+				const declarations = declarationsOf.get(id) ?? [];
 				entries.set(id, several ? {
 					key: id,
 					cells: {},
+					declarations,
 					source: source.pattern
 				} : {
 					key: id,
-					cells: {}
+					cells: {},
+					declarations
 				});
 				owners.set(id, {
 					key: index,
@@ -405,7 +881,7 @@ var ProjectStore = class {
 				const entry = entries.get(message.bundle_id);
 				const owner = owners.get(message.bundle_id);
 				if (!entry || !owner || !bundleIds.has(message.bundle_id) || entry.cells[message.locale]) continue;
-				entry.cells[message.locale] = toCell(message.selectors.length, variantsByMessage.get(message.id) ?? []);
+				entry.cells[message.locale] = toCell(message.selectors.map((s) => s.name), variantsByMessage.get(message.id) ?? [], entry.declarations);
 				owner.locales.set(message.locale, index);
 			}
 		}
@@ -441,27 +917,97 @@ var ProjectStore = class {
 		return files.every((file) => this.#snapshot.get(file) === readOrNull(file));
 	}
 };
-function toCell(selectorCount, variants) {
+function toCell(selectors, variants, declarations) {
 	const only = variants[0];
-	if (variants.length === 1 && only && selectorCount === 0 && only.matches.length === 0) {
-		const pattern = only.pattern;
+	const editable = variants.every((v) => isEditablePattern(v.pattern));
+	if (variants.length === 1 && only && selectors.length === 0 && only.matches.length === 0) {
+		const text = patternToText(only.pattern);
 		return {
-			text: patternToText(pattern),
-			editable: isSimplePattern(pattern),
-			variables: patternVariables(pattern)
+			text,
+			editable,
+			variables: draftVariables({ text }, declarations)
 		};
 	}
-	const variables = /* @__PURE__ */ new Set();
-	for (const v of variants) for (const name of patternVariables(v.pattern)) variables.add(name);
+	const sorted = sortVariants(variants.map((v) => ({
+		match: Object.fromEntries([...selectors.map((s) => [s, "*"]), ...v.matches.filter((m) => selectors.includes(m.key)).map((m) => [m.key, m.type === "literal-match" ? m.value : "*"])]),
+		text: patternToText(v.pattern)
+	})), selectors, declarations);
 	return {
-		text: "",
-		editable: false,
-		variables: [...variables],
-		variants: variants.map((v) => ({
-			match: v.matches.map((m) => m.type === "literal-match" ? `${m.key}=${m.value}` : `${m.key}=*`).join(", ") || "*",
-			text: patternToText(v.pattern)
-		}))
+		text: representative(sorted, selectors)?.text ?? "",
+		editable,
+		variables: draftVariables({
+			selectors,
+			variants: sorted
+		}, declarations),
+		selectors,
+		variants: sorted
 	};
+}
+/** A cell as the message it is, for saving it again. */
+function cellDraft(cell) {
+	return cell.variants ? {
+		selectors: cell.selectors ?? [],
+		variants: cell.variants
+	} : plainDraft(cell.text);
+}
+var NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+function invalid(detail) {
+	return new UserError("invalid_message", `Invalid message: ${detail}`, { detail });
+}
+/** Checks the shape of saved messages; texts are parsed (TextSyntaxError) on the way in. */
+function validateMessages(messages) {
+	const out = {};
+	for (const [locale, value] of Object.entries(messages)) {
+		const draft = value;
+		if (!draft || !Array.isArray(draft.selectors) || !Array.isArray(draft.variants)) throw invalid(`${locale}: expected { selectors, variants }`);
+		const selectors = draft.selectors;
+		if (!selectors.every((s) => typeof s === "string" && NAME.test(s))) throw invalid(`${locale}: invalid selector`);
+		if (new Set(selectors).size !== selectors.length) throw invalid(`${locale}: a selector is listed twice`);
+		if (draft.variants.length === 0) throw invalid(`${locale}: a message needs at least one variant`);
+		if (selectors.length === 0 && draft.variants.length !== 1) throw invalid(`${locale}: without selectors a message has one variant`);
+		const seen = /* @__PURE__ */ new Set();
+		out[locale] = {
+			selectors,
+			variants: draft.variants.map((v) => {
+				if (!v || typeof v.text !== "string" || typeof v.match !== "object" || v.match === null) throw invalid(`${locale}: expected { match, text }`);
+				const match = {};
+				for (const s of selectors) {
+					const m = v.match[s] ?? "*";
+					if (typeof m !== "string" || m.trim() === "" || /[,=]/.test(m)) throw invalid(`${locale}: invalid value for ${s}`);
+					match[s] = m.trim();
+				}
+				const id = selectors.map((s) => match[s]).join("\0");
+				if (seen.has(id)) throw invalid(`${locale}: two variants match the same values`);
+				seen.add(id);
+				textToPattern(v.text);
+				return {
+					match,
+					text: v.text
+				};
+			})
+		};
+	}
+	return out;
+}
+function validateDeclarations(value) {
+	if (!Array.isArray(value)) throw invalid("declarations must be a list");
+	const names = /* @__PURE__ */ new Set();
+	return value.map((d) => {
+		if (!d || typeof d.name !== "string" || !NAME.test(d.name) || names.has(d.name)) throw invalid("invalid or repeated variable name");
+		names.add(d.name);
+		if (d.type === "input-variable") return {
+			type: "input-variable",
+			name: d.name
+		};
+		if (d.type !== "local-variable" || !d.value?.arg) throw invalid(`${d.name}: unknown declaration`);
+		const { arg, annotation } = d.value;
+		if (arg.type === "variable-reference" ? typeof arg.name !== "string" || !NAME.test(arg.name) : arg.type !== "literal" || typeof arg.value !== "string") throw invalid(`${d.name}: invalid value`);
+		if (annotation !== void 0) {
+			if (typeof annotation.name !== "string" || !/^[\p{L}_][\p{L}\p{N}_:.-]*$/u.test(annotation.name) || !Array.isArray(annotation.options)) throw invalid(`${d.name}: invalid function`);
+			for (const o of annotation.options) if (!(typeof o?.name === "string" && /^[^\s=|{}$]+$/.test(o.name) && (o.value?.type === "literal" ? typeof o.value.value === "string" && !/\s/.test(o.value.value) : o.value?.type === "variable-reference" && typeof o.value.name === "string"))) throw invalid(`${d.name}: invalid option`);
+		}
+		return d;
+	});
 }
 function readOrNull(file) {
 	try {
@@ -879,17 +1425,28 @@ async function startServer(options) {
 		}
 		if (url.pathname === "/api/messages" && req.method === "PUT") {
 			const body = await readJson(req);
-			if (typeof body.key !== "string" || typeof body.locale !== "string" || typeof body.text !== "string") throw new UserError("bad_request", "Expected { key, locale, text }.");
-			const result = await store.save({
-				key: body.key,
-				locale: body.locale,
-				text: body.text
-			});
+			if (typeof body["key"] !== "string") throw new UserError("bad_request", "Expected { key, locale, text } or { key, messages }.");
+			let request;
+			if (body["messages"] !== void 0) {
+				if (typeof body["messages"] !== "object" || body["messages"] === null || Array.isArray(body["messages"])) throw new UserError("bad_request", "Expected messages: { [locale]: { selectors, variants } }.");
+				request = {
+					key: body["key"],
+					messages: body["messages"],
+					...body["declarations"] !== void 0 ? { declarations: body["declarations"] } : {}
+				};
+			} else {
+				if (typeof body["locale"] !== "string" || typeof body["text"] !== "string") throw new UserError("bad_request", "Expected { key, locale, text } or { key, messages }.");
+				request = {
+					key: body["key"],
+					locale: body["locale"],
+					text: body["text"]
+				};
+			}
+			const result = await store.save(request);
 			sendJson(res, 200, result);
 			broadcast("saved", {
 				revision: result.revision,
-				key: body.key,
-				locale: body.locale
+				key: request.key
 			});
 			return;
 		}
