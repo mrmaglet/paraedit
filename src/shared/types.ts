@@ -1,14 +1,34 @@
 /** Shapes shared by the server API and the web UI. */
 
+import type { Expression } from "./text.ts";
+
+/**
+ * A variable of a key, shared by all its languages (inlang keeps them on the bundle).
+ * - input: passed in by the app, `m.key({ count })`.
+ * - local: derived from another, e.g. `countPlural = count: plural`, used to pick variants.
+ */
+export type Declaration = { type: "input-variable"; name: string } | { type: "local-variable"; name: string; value: Expression };
+
+/**
+ * One variant of a message. `match` has a value per selector: a literal
+ * ("one", "0", "kg") or "*" for anything. A plain message is one variant with no selectors.
+ */
+export type Variant = { match: Record<string, string>; text: string };
+
+/** A language's message, as the UI edits it. */
+export type MessageDraft = { selectors: string[]; variants: Variant[] };
+
 export type Cell = {
-  /** Message text in Paraglide's message syntax, e.g. "Hej {name}". */
+  /** Message text in Paraglide's message syntax, e.g. "Hej {name}". With variants: the fallback variant's text. */
   text: string;
-  /** False for messages paraedit cannot edit yet (variants, functions, markup). */
+  /** False for messages paraedit can't write back (literal arguments from other plugins). */
   editable: boolean;
-  /** Variable names used in the text, e.g. ["name"]. */
+  /** Input variables the message reads, through its selectors and derived variables too, e.g. ["count"]. */
   variables: string[];
-  /** Set for messages with variants: one line per variant, for display only. */
-  variants?: { match: string; text: string }[];
+  /** Set for messages with variants (plural, select, …): the variables that pick one. */
+  selectors?: string[];
+  /** Set for messages with variants, in display order: exact values, then plural categories, then the fallback. */
+  variants?: Variant[];
 };
 
 export type Entry = {
@@ -16,6 +36,8 @@ export type Entry = {
   key: string;
   /** One cell per locale; a missing locale has no cell. */
   cells: Record<string, Cell>;
+  /** The key's variables, shared by all languages. */
+  declarations: Declaration[];
   /** The pathPattern whose files hold this key; only set when the project has several. */
   source?: string;
 };
@@ -36,7 +58,16 @@ export type Catalog = {
   revision: number;
 };
 
-export type SaveRequest = { key: string; locale: string; text: string };
+/** Saves one language's plain text (a message without variants). */
+export type SaveTextRequest = { key: string; locale: string; text: string };
+
+/**
+ * Saves whole messages of one key, in one or more languages at once, and
+ * optionally the key's variables. Languages not listed are left as they are.
+ */
+export type SaveMessagesRequest = { key: string; declarations?: Declaration[]; messages: Record<string, MessageDraft> };
+
+export type SaveRequest = SaveTextRequest | SaveMessagesRequest;
 
 /** Error codes the UI translates; `error` is an English fallback message. */
 export type ErrorCode =
@@ -48,6 +79,9 @@ export type ErrorCode =
   | "unclosed"
   | "unopened"
   | "invalid_variable"
+  | "invalid_expression"
+  | "invalid_markup"
+  | "invalid_message"
   | "invalid_pattern"
   | "duplicate_pattern"
   | "last_pattern"

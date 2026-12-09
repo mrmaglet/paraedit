@@ -1,4 +1,5 @@
 import type { Cell, Entry } from "./types.ts";
+import { messageProblems, type MessageProblem } from "./message.ts";
 
 /**
  * Sorts keys segment by segment, with a namespace's own keys before its
@@ -43,6 +44,8 @@ export type Issues = {
   empty: string[];
   /** Locales whose variables differ from the base locale's. */
   mismatch: { locale: string; absent: string[]; extra: string[] }[];
+  /** Locales whose message has a structural problem: no fallback, plural forms the language needs, unknown formatters… */
+  problems: { locale: string; problems: MessageProblem[] }[];
 };
 
 export function cellIsEmpty(cell: Cell): boolean {
@@ -57,7 +60,7 @@ export function variableDiff(base: string[], other: string[]): { absent: string[
 }
 
 export function entryIssues(entry: Entry, locales: string[], baseLocale: string): Issues {
-  const issues: Issues = { missing: [], empty: [], mismatch: [] };
+  const issues: Issues = { missing: [], empty: [], mismatch: [], problems: [] };
   const base = entry.cells[baseLocale];
   for (const locale of locales) {
     const cell = entry.cells[locale];
@@ -69,12 +72,25 @@ export function entryIssues(entry: Entry, locales: string[], baseLocale: string)
       issues.empty.push(locale);
       continue;
     }
+    // A message with variants is only translated when every case is.
+    if (cell.variants?.some((v) => v.text.trim() === "")) issues.empty.push(locale);
+    const problems = messageProblems(cell, entry.declarations ?? [], locale);
+    if (problems.length) issues.problems.push({ locale, problems });
     if (locale !== baseLocale && base && !cellIsEmpty(base)) {
       const diff = variableDiff(base.variables, cell.variables);
       if (diff.absent.length || diff.extra.length) issues.mismatch.push({ locale, ...diff });
     }
   }
   return issues;
+}
+
+/** Locales with a warning of any kind: other variables than the base language, or a structural problem. */
+export function warningLocales(issues: Issues): string[] {
+  return [...new Set([...issues.mismatch.map((m) => m.locale), ...issues.problems.map((p) => p.locale)])];
+}
+
+export function hasWarnings(issues: Issues): boolean {
+  return issues.mismatch.length > 0 || issues.problems.length > 0;
 }
 
 export function hasMissing(issues: Issues): boolean {
@@ -329,7 +345,8 @@ export function sortEntries<T extends { entry: Entry }>(items: T[], sort: Sort |
   const text = (entry: Entry) => {
     const cell = entry.cells[locale];
     if (!cell) return undefined;
-    const value = cell.variants ? (cell.variants[0]?.text ?? "") : cell.text;
+    // With variants: the fallback's text (the message's "normal" sentence), which every message has.
+    const value = cell.text;
     return value.trim() === "" ? undefined : value;
   };
   return items

@@ -53,7 +53,9 @@ describe("textToPattern", () => {
     expect(() => textToPattern("Hej }")).toThrow(TextSyntaxError);
     expect(() => textToPattern("{}")).toThrow(TextSyntaxError);
     expect(() => textToPattern("{två ord}")).toThrow(TextSyntaxError);
-    expect(() => textToPattern("{count: plural}")).toThrow(TextSyntaxError);
+    expect(() => textToPattern("{count: }")).toThrow(TextSyntaxError);
+    expect(() => textToPattern("{n: number style}")).toThrow(TextSyntaxError);
+    expect(() => textToPattern("{#}")).toThrow(TextSyntaxError);
   });
 });
 

@@ -1,0 +1,3 @@
+[test]
+# The integration tests load inlang projects, which takes several seconds each.
+timeout = 60000

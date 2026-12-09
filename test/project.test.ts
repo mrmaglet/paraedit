@@ -96,9 +96,10 @@ describe("saving", () => {
   test("returns the updated entry", async () => {
     const { entry } = await store.save({ key: "app.title", locale: "en", text: "New {x}" });
     expect(entry.cells["en"]).toEqual({ text: "New {x}", editable: true, variables: ["x"] });
+    expect(entry.declarations).toContainEqual({ type: "input-variable", name: "x" });
   });
 
-  test("messages with variants are refused and files stay untouched", async () => {
+  test("plain text for a message with variants is refused and files stay untouched", async () => {
     await expect(store.save({ key: "exempel.shop.cart_count", locale: "sv", text: "x" })).rejects.toBeInstanceOf(UserError);
     for (const l of ["sv", "en"]) expect(read(l)).toBe(original(l));
   });
@@ -126,12 +127,15 @@ describe("reading", () => {
     expect(catalog.patterns).toEqual(["./messages/{locale}.json"]);
     const greeting = catalog.entries.find((e) => e.key === "app.greeting")!;
     expect(greeting.cells["sv"]).toEqual({ text: "Hej {name}, välkommen tillbaka!", editable: true, variables: ["name"] });
+    expect(greeting.declarations).toEqual([{ type: "input-variable", name: "name" }]);
     expect(catalog.entries.find((e) => e.key === "exempel.admin.users.remove")!.cells["en"]).toBeUndefined();
     const plural = catalog.entries.find((e) => e.key === "exempel.shop.cart_count")!.cells["sv"]!;
-    expect(plural.editable).toBe(false);
+    expect(plural.editable).toBe(true);
+    expect(plural.selectors).toEqual(["countPlural"]);
+    expect(plural.variables).toEqual(["count"]);
     expect(plural.variants).toEqual([
-      { match: "countPlural=one", text: "{count} vara" },
-      { match: "countPlural=other", text: "{count} varor" },
+      { match: { countPlural: "one" }, text: "{count} vara" },
+      { match: { countPlural: "other" }, text: "{count} varor" },
     ]);
   });
 });
@@ -178,7 +182,7 @@ describe("http", () => {
     const server = await startServer({ store, webDir: undefined, port: 0 });
     try {
       const catalog = await (await fetch(`${server.url}/api/catalog`)).json();
-      expect(catalog.entries.length).toBe(11);
+      expect(catalog.entries.length).toBe(19);
 
       const put = (body: unknown, headers: Record<string, string> = {}) =>
         fetch(`${server.url}/api/messages`, {
@@ -273,11 +277,117 @@ describe("linking files", () => {
       {
         pattern: "./messages/{locale}.json",
         files: [
-          { locale: "sv", path: "messages/sv.json", exists: true, keys: 11 },
-          { locale: "en", path: "messages/en.json", exists: true, keys: 10 },
+          { locale: "sv", path: "messages/sv.json", exists: true, keys: 19 },
+          { locale: "en", path: "messages/en.json", exists: true, keys: 18 },
         ],
       },
     ]);
     expect(setup.suggestions).toEqual([{ pattern: "./src/locales/{locale}/common.json", found: ["en", "sv"] }]);
+  });
+});
+
+describe("variants, formatters and variables", () => {
+  const entry = (key: string) => store.catalog.entries.find((e) => e.key === key)!;
+
+  test("a formatted placeholder is saved in the plugin's syntax", async () => {
+    await store.save({ key: "exempel.shop.checkout", locale: "sv", text: "Betala {total: number style=currency currency=SEK}" });
+    expect(json("sv").exempel.shop.checkout).toBe("Betala {total: number style=currency currency=SEK}");
+    expect(entry("exempel.shop.checkout").cells["sv"]!.variables).toEqual(["total"]);
+  });
+
+  test("one variant's text changes, the rest of the message stays", async () => {
+    const before = JSON.parse(original("sv")).exempel.shop.cart_count;
+    await store.save({
+      key: "exempel.shop.cart_count",
+      messages: {
+        sv: {
+          selectors: ["countPlural"],
+          variants: [
+            { match: { countPlural: "one" }, text: "{count} sak" },
+            { match: { countPlural: "other" }, text: "{count} varor" },
+          ],
+        },
+      },
+    });
+    const after = json("sv").exempel.shop.cart_count;
+    expect(after[0].declarations).toEqual(before[0].declarations);
+    expect(after[0].match).toEqual({ "countPlural=one": "{count} sak", "countPlural=other": "{count} varor" });
+    expect(read("en")).toBe(original("en"));
+  });
+
+  test("a plain message becomes a plural in every language, like Paraglide's own files", async () => {
+    await store.save({
+      key: "exempel.admin.users.invite",
+      declarations: [
+        { type: "input-variable", name: "mail" },
+        { type: "input-variable", name: "count" },
+        { type: "local-variable", name: "countExact", value: { type: "expression", arg: { type: "variable-reference", name: "count" } } },
+        {
+          type: "local-variable",
+          name: "countPlural",
+          value: { type: "expression", arg: { type: "variable-reference", name: "count" }, annotation: { type: "function-reference", name: "plural", options: [] } },
+        },
+      ],
+      messages: {
+        en: {
+          selectors: ["countExact", "countPlural"],
+          variants: [
+            { match: { countExact: "0", countPlural: "*" }, text: "Nobody to invite" },
+            { match: { countExact: "*", countPlural: "one" }, text: "Invite {mail}" },
+            { match: { countExact: "*", countPlural: "*" }, text: "Invite {count} people" },
+          ],
+        },
+      },
+    });
+    expect(json("en").exempel.admin.users.invite).toEqual([
+      {
+        // Shared by the key: Swedish uses {email}.
+        declarations: ["input count", "input email", "input mail", "local countExact = count", "local countPlural = count: plural"],
+        selectors: ["countExact", "countPlural"],
+        match: {
+          "countExact=0, countPlural=*": "Nobody to invite",
+          "countExact=*, countPlural=one": "Invite {mail}",
+          "countExact=*, countPlural=*": "Invite {count} people",
+        },
+      },
+    ]);
+    // The other language stays a plain string.
+    expect(json("sv").exempel.admin.users.invite).toBe(JSON.parse(original("sv")).exempel.admin.users.invite);
+    const cell = entry("exempel.admin.users.invite").cells["en"]!;
+    expect(cell.variants?.[0]).toEqual({ match: { countExact: "0", countPlural: "*" }, text: "Nobody to invite" });
+    expect(cell.text).toBe("Invite {count} people");
+
+    // A fresh load reads it back the same.
+    const fresh = new ProjectStore(path.join(dir, "project.inlang"));
+    const catalog = await fresh.load();
+    await fresh.close();
+    expect(catalog.entries.find((e) => e.key === "exempel.admin.users.invite")!.cells["en"]).toEqual(cell);
+  });
+
+  test("removing the variation drops derived variables, so the files are plain strings again", async () => {
+    await store.save({
+      key: "exempel.shop.cart_count",
+      messages: {
+        sv: { selectors: [], variants: [{ match: {}, text: "{count} varor" }] },
+        en: { selectors: [], variants: [{ match: {}, text: "{count} items" }] },
+      },
+    });
+    expect(json("sv").exempel.shop.cart_count).toBe("{count} varor");
+    expect(json("en").exempel.shop.cart_count).toBe("{count} items");
+    expect(entry("exempel.shop.cart_count").declarations).toEqual([{ type: "input-variable", name: "count" }]);
+  });
+
+  test("malformed messages are refused and files stay untouched", async () => {
+    const bad = [
+      { sv: { selectors: [], variants: [] } },
+      { sv: { selectors: [], variants: [{ match: {}, text: "a" }, { match: {}, text: "b" }] } },
+      { sv: { selectors: ["unit"], variants: [{ match: { unit: "kg" }, text: "a" }, { match: { unit: "kg" }, text: "b" }] } },
+      { sv: { selectors: ["två ord"], variants: [{ match: {}, text: "a" }] } },
+    ];
+    for (const messages of bad) {
+      await expect(store.save({ key: "app.title", messages: messages as never })).rejects.toBeInstanceOf(UserError);
+    }
+    await expect(store.save({ key: "app.title", messages: { sv: { selectors: [], variants: [{ match: {}, text: "{x: }" }] } } })).rejects.toBeInstanceOf(TextSyntaxError);
+    for (const l of ["sv", "en"]) expect(read(l)).toBe(original(l));
   });
 });

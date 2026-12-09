@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DOMAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Tooltip } from "@heroui/react";
-import type { Cell, Entry } from "../../shared/types.ts";
+import type { Cell, Declaration, Entry, MessageDraft } from "../../shared/types.ts";
 import { cellIsEmpty, lastSegment, parentOf, type Issues, type Sort, type SortColumn } from "../../shared/filter.ts";
+import { skeletonFor, type MessageProblem } from "../../shared/message.ts";
 import { CellEditor, formatVariables, type EditorExit } from "./CellEditor.tsx";
 import { m } from "../i18n.ts";
 import { MessageText } from "./MessageText.tsx";
+import { MatchLabel, problemText } from "./Variants.tsx";
+import { cellDraft } from "./MessageField.tsx";
 import { Check, Copy, Lock, Search, Warning } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
 
@@ -13,7 +16,31 @@ export type GridRow =
   | { type: "group"; path: string }
   | { type: "entry"; entry: Entry; issues: Issues };
 
-type Pos = { key: string; locale: string };
+/** A cell; `variant` is the case being edited in a message with variants. */
+type Pos = { key: string; locale: string; variant?: number };
+
+/** A cell's message as the grid edits it: its own, or for a missing translation of a message with variants, the base language's cases. */
+function editableDraft(entry: Entry, locale: string, baseLocale: string): MessageDraft | undefined {
+  const cell = entry.cells[locale];
+  if (cell) return cell.variants ? cellDraft(cell) : undefined;
+  const base = entry.cells[baseLocale];
+  return base?.variants ? skeletonFor(cellDraft(base), entry.declarations, locale) : undefined;
+}
+
+/** The base language's text for the same case, or its fallback's. */
+function basePlaceholder(base: Cell | undefined, match: Record<string, string>): string | undefined {
+  if (!base?.variants) return base?.text || undefined;
+  const same = base.variants.find((v) => Object.entries(match).every(([s, value]) => (v.match[s] ?? "*") === value));
+  return (same ?? base.variants.find((v) => Object.values(v.match).every((x) => x === "*" || x === "other")))?.text || undefined;
+}
+
+/** The key's input variables, offered when typing `{`. */
+function entryVariables(entry: Entry): string[] {
+  const names = new Set<string>();
+  for (const cell of Object.values(entry.cells)) cell.variables.forEach((v) => names.add(v));
+  for (const d of entry.declarations) if (d.type === "input-variable") names.add(d.name);
+  return [...names];
+}
 
 export function Grid(props: {
   rows: GridRow[];
@@ -22,6 +49,8 @@ export function Grid(props: {
   scope: string;
   onScope: (scope: string) => void;
   onSave: (key: string, locale: string, text: string) => Promise<void>;
+  /** Saves a whole message (with its variants) in one language. */
+  onSaveMessages: (key: string, messages: Record<string, MessageDraft>) => Promise<void>;
   /** Undefined: key order, grouped by namespace. */
   sort: Sort | undefined;
   onSort: (column: SortColumn) => void;
@@ -42,7 +71,7 @@ export function Grid(props: {
   /** Key whose row is scrolled to and focused on mount, e.g. the record just closed. */
   initialKey?: string;
 }) {
-  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, groupFilterFields, columnFilters, onColumnFilter, onMoveLocale, onOpen, initialKey } = props;
+  const { rows, locales, baseLocale, scope, onScope, onSave, onSaveMessages, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, groupFilterFields, columnFilters, onColumnFilter, onMoveLocale, onOpen, initialKey } = props;
   // Column drag: the locale being dragged, and where it would land.
   const [dragged, setDragged] = useState<string>();
   const [dropAt, setDropAt] = useState<{ locale: string; after: boolean }>();
@@ -157,13 +186,20 @@ export function Grid(props: {
       if (dir === "right") return col < locales.length - 1 ? { key: pos.key, locale: locales[col + 1]! } : undefined;
       if (dir === "stay") return pos;
       const step = dir === "down" ? 1 : -1;
+      // Within a message with variants: its next or previous case first.
+      if (pos.variant !== undefined) {
+        const row = rows[entryIndex.get(pos.key) ?? -1];
+        const count = row?.type === "entry" ? (editableDraft(row.entry, pos.locale, baseLocale)?.variants.length ?? 0) : 0;
+        const next = pos.variant + step;
+        if (next >= 0 && next < count) return { ...pos, variant: next };
+      }
       for (let i = (entryIndex.get(pos.key) ?? 0) + step; i >= 0 && i < rows.length; i += step) {
         const row = rows[i]!;
         if (row.type === "entry") return { key: row.entry.key, locale: pos.locale };
       }
       return undefined;
     },
-    [entryIndex, locales, rows],
+    [entryIndex, locales, rows, baseLocale],
   );
 
   // Back from a record: land on its row.
@@ -323,41 +359,63 @@ export function Grid(props: {
               >
                 <KeyCell entryKey={entry.key} full={flat} source={entry.source} onOpen={() => onOpen(entry.key)} />
                 {locales.map((locale) => {
-                  const pos = { key: entry.key, locale };
+                  const pos: Pos = { key: entry.key, locale };
                   const isEditing = editing?.key === entry.key && editing.locale === locale;
                   const cell = entry.cells[locale];
                   const mismatch = issues.mismatch.find((m) => m.locale === locale);
+                  const problems = issues.problems.find((p) => p.locale === locale)?.problems ?? [];
+                  const variants = editableDraft(entry, locale, baseLocale);
+                  const close = (exit: EditorExit) => {
+                    const at = editing ?? pos;
+                    setEditing((current) => (current?.key === at.key && current.locale === at.locale && current.variant === at.variant ? undefined : current));
+                    const next = neighbour(at, exit) ?? at;
+                    focusCell(next);
+                    if (exit === "stay" || next === at) return;
+                    const nextEntry = rowsEntry(rows, entryIndex, next.key);
+                    if (!nextEntry || nextEntry.cells[next.locale]?.editable === false) return;
+                    // Into a message with variants: its first case (or, going up, the last).
+                    const draft = editableDraft(nextEntry, next.locale, baseLocale);
+                    const variant = draft ? (next.variant ?? (exit === "up" ? draft.variants.length - 1 : 0)) : undefined;
+                    setEditing({ key: next.key, locale: next.locale, ...(variant !== undefined ? { variant } : {}) });
+                  };
                   return (
                     <div key={locale} role="gridcell" className="min-w-0 px-1.5 py-1.5">
-                      {isEditing ? (
+                      {isEditing && variants && editing.variant !== undefined && variants.variants[editing.variant] ? (
+                        <VariantsEditor
+                          entry={entry}
+                          locale={locale}
+                          draft={variants}
+                          index={editing.variant}
+                          declarations={entry.declarations}
+                          variables={entryVariables(entry)}
+                          placeholder={basePlaceholder(base, variants.variants[editing.variant]!.match)}
+                          onSave={(draft) => onSaveMessages(entry.key, { [locale]: draft })}
+                          onClose={close}
+                        />
+                      ) : isEditing && !variants ? (
                         <CellEditor
                           label={`${entry.key} (${locale})`}
                           initial={cell?.text ?? ""}
                           baseVariables={locale === baseLocale || !base || cellIsEmpty(base) ? undefined : base.variables}
+                          variables={entryVariables(entry)}
+                          placeholder={base && !base.variants && locale !== baseLocale ? base.text : undefined}
                           onSave={(text) => onSave(entry.key, locale, text)}
-                          onClose={(exit) => {
-                            setEditing((current) =>
-                              current?.key === pos.key && current.locale === pos.locale ? undefined : current,
-                            );
-                            const next = neighbour(pos, exit) ?? pos;
-                            focusCell(next);
-                            if (exit !== "stay" && next !== pos && rowsEntry(rows, entryIndex, next.key)?.cells[next.locale]?.editable !== false) {
-                              setEditing(next);
-                            }
-                          }}
+                          onClose={close}
                         />
                       ) : (
                         <CellView
                           pos={pos}
                           cell={cell}
+                          declarations={entry.declarations}
                           baseVariables={locale === baseLocale ? undefined : base?.variables}
                           mismatch={mismatch}
+                          problems={problems}
                           tabbable={tabStop?.key === entry.key && tabStop.locale === locale}
                           onFocus={() => setActive(pos)}
-                          onEdit={() => {
+                          onEdit={(variant) => {
                             if (cell?.editable === false) return;
                             setActive(pos);
-                            setEditing(pos);
+                            setEditing(variants ? { ...pos, variant: variant ?? 0 } : pos);
                           }}
                           onMove={(dir) => {
                             const next = neighbour(pos, dir);
@@ -687,16 +745,19 @@ function KeyCell(props: { entryKey: string; full: boolean; source: string | unde
 function CellView(props: {
   pos: Pos;
   cell: Cell | undefined;
+  declarations: Declaration[];
   baseVariables: string[] | undefined;
   mismatch: { absent: string[]; extra: string[] } | undefined;
+  problems: MessageProblem[];
   tabbable: boolean;
   onFocus: () => void;
-  onEdit: () => void;
+  /** Starts editing; for a message with variants, the case at `variant`. */
+  onEdit: (variant?: number) => void;
   onMove: (dir: EditorExit) => void;
   onFilterGroup: () => void;
   onOpen: () => void;
 }) {
-  const { pos, cell, baseVariables, mismatch, tabbable, onFocus, onEdit, onMove, onFilterGroup, onOpen } = props;
+  const { pos, cell, declarations, baseVariables, mismatch, problems, tabbable, onFocus, onEdit, onMove, onFilterGroup, onOpen } = props;
 
   const onKeyDown = (e: KeyboardEvent) => {
     const moves: Record<string, EditorExit> = { ArrowDown: "down", ArrowUp: "up", ArrowLeft: "left", ArrowRight: "right" };
@@ -722,10 +783,21 @@ function CellView(props: {
     tabIndex: tabbable ? 0 : -1,
     onFocus,
     onKeyDown,
-    onClick: onEdit,
+    onClick: () => onEdit(),
     className:
       "block min-h-9 w-full rounded-md px-2 py-1.5 text-left text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-focus",
   };
+
+  const warnings = [
+    ...(mismatch?.absent.length ? [m["variables.absent"]({ variables: formatVariables(mismatch.absent) })] : []),
+    ...(mismatch?.extra.length ? [m["variables.extra"]({ variables: formatVariables(mismatch.extra) })] : []),
+    ...problems.map((p) => problemText(p, pos.locale)),
+  ];
+  const warning = warnings.length > 0 && (
+    <span className="ml-1.5 inline-flex translate-y-0.5 text-warning" title={warnings.join("\n")}>
+      <Warning className="size-3.5" />
+    </span>
+  );
 
   if (!cell) {
     return (
@@ -736,23 +808,28 @@ function CellView(props: {
   }
 
   if (cell.variants) {
+    const selectors = cell.selectors ?? [];
     return (
-      <Tooltip delay={400}>
-        <Tooltip.Trigger className="w-full">
-          <div {...common} role="button" aria-disabled className={`${common.className} cursor-default bg-surface-secondary/60 text-muted`}>
-            <div className="mb-0.5 flex items-center gap-1 text-[11px] uppercase tracking-wide">
-              <Lock className="size-3" /> {m["grid.variant_count"]({ count: cell.variants.length })}
-            </div>
-            {cell.variants.map((v, i) => (
-              <div key={i} className="truncate">
-                <span className="mr-1.5 font-mono text-[11px]">{v.match}</span>
-                <MessageText text={v.text} />
-              </div>
-            ))}
+      <div {...common} role="button" title={m["variants.edit_hint"]()} className={`${common.className} space-y-0.5 ${cell.editable ? "" : "cursor-default bg-surface-secondary/60 text-muted"}`}>
+        {cell.variants.map((v, i) => (
+          <div
+            key={i}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEdit(i);
+            }}
+            className="-mx-1 flex cursor-text items-baseline gap-1.5 rounded px-1 hover:bg-default"
+          >
+            <span className="shrink-0">
+              <MatchLabel variant={v} selectors={selectors} declarations={declarations} locale={pos.locale} compact />
+            </span>
+            <span className="min-w-0 break-words whitespace-pre-wrap">
+              {v.text.trim() ? <MessageText text={v.text} known={baseVariables} /> : <span className="text-xs text-warning-soft-foreground/80 italic">{m["grid.empty"]()}</span>}
+            </span>
           </div>
-        </Tooltip.Trigger>
-        <Tooltip.Content>{m["grid.variants_read_only"]()}</Tooltip.Content>
-      </Tooltip>
+        ))}
+        {warning}
+      </div>
     );
   }
 
@@ -775,20 +852,57 @@ function CellView(props: {
         <MessageText text={cell.text} known={baseVariables} />
       )}
       {!cell.editable && <Lock className="ml-1 inline size-3" aria-label={m["grid.read_only"]()} />}
-      {mismatch && (
-        <span
-          className="ml-1.5 inline-flex translate-y-0.5 text-warning"
-          title={[
-            mismatch.absent.length ? m["variables.absent"]({ variables: formatVariables(mismatch.absent) }) : "",
-            mismatch.extra.length ? m["variables.extra"]({ variables: formatVariables(mismatch.extra) }) : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          <Warning className="size-3.5" />
-        </span>
-      )}
+      {warning}
     </div>
   );
 }
 
+/**
+ * Editing one case of a message with variants, in the cell: the other cases
+ * stay in view, the one being edited is a field. Enter saves and goes to the
+ * next case (then the next row), like a column of cells.
+ */
+function VariantsEditor(props: {
+  entry: Entry;
+  locale: string;
+  draft: MessageDraft;
+  index: number;
+  declarations: Declaration[];
+  variables: string[];
+  placeholder: string | undefined;
+  onSave: (draft: MessageDraft) => Promise<void>;
+  onClose: (exit: EditorExit) => void;
+}) {
+  const { entry, locale, draft, index, declarations, variables, placeholder, onSave, onClose } = props;
+  return (
+    <div className="space-y-0.5 rounded-md px-2 py-1.5 text-sm leading-relaxed">
+      {draft.variants.map((v, i) =>
+        i === index ? (
+          <CellEditor
+            key={`${i}:${JSON.stringify(v.match)}`}
+            label={`${entry.key} (${locale}) – ${Object.values(v.match).join(", ")}`}
+            caption={
+              <div className="mb-0.5">
+                <MatchLabel variant={v} selectors={draft.selectors} declarations={declarations} locale={locale} />
+              </div>
+            }
+            initial={v.text}
+            baseVariables={undefined}
+            known={variables}
+            variables={variables}
+            placeholder={placeholder}
+            onSave={(text) => onSave({ ...draft, variants: draft.variants.map((x, j) => (j === i ? { ...x, text } : x)) })}
+            onClose={onClose}
+          />
+        ) : (
+          <div key={i} className="flex items-baseline gap-1.5 text-muted">
+            <span className="shrink-0">
+              <MatchLabel variant={v} selectors={draft.selectors} declarations={declarations} locale={locale} compact />
+            </span>
+            <span className="min-w-0 truncate">{v.text ? <MessageText text={v.text} /> : "…"}</span>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}

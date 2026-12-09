@@ -3,21 +3,31 @@ import { Spinner } from "@heroui/react";
 import { TextSyntaxError, textToPattern, textVariables } from "../../shared/text.ts";
 import { ApiError, describe, m } from "../i18n.ts";
 import { variableDiff } from "../../shared/filter.ts";
+import { PatternEditor } from "./PatternEditor.tsx";
 
 export type EditorExit = "down" | "up" | "right" | "left" | "stay";
 
 /**
- * Inline textarea for one cell. Enter saves and moves down, Tab saves and moves
- * right, Shift+Enter inserts a newline, Escape cancels, blur saves.
+ * Inline editor for one cell (or one variant of it). Enter saves and moves
+ * down, Tab saves and moves right, Shift+Enter inserts a newline, Escape
+ * cancels, blur saves. Typing `{` suggests the key's variables.
  */
 export function CellEditor(props: {
   initial: string;
+  /** The base language's variables: a draft without one (or with another) gets a warning. */
   baseVariables: string[] | undefined;
+  /** Variables shown as known in the highlight; defaults to baseVariables. */
+  known?: string[];
+  /** Variables offered when typing `{`. */
+  variables: string[];
+  placeholder?: string;
+  /** Shown above the field, e.g. which variant this is. */
+  caption?: React.ReactNode;
   onSave: (text: string) => Promise<void>;
   onClose: (exit: EditorExit) => void;
   label: string;
 }) {
-  const { initial, baseVariables, onSave, onClose, label } = props;
+  const { initial, baseVariables, known = baseVariables, variables, placeholder, caption, onSave, onClose, label } = props;
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -31,14 +41,6 @@ export function CellEditor(props: {
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
-
-  // Grow with the content (field-sizing is not available everywhere yet).
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [draft]);
 
   const { syntaxError, diff } = checkDraft(draft, baseVariables);
 
@@ -69,17 +71,21 @@ export function CellEditor(props: {
 
   return (
     <div className="relative">
-      <textarea
+      {caption}
+      <PatternEditor
         ref={ref}
         aria-label={label}
         value={draft}
-        rows={1}
-        spellCheck
-        disabled={saving}
-        onChange={(e) => {
-          setDraft(e.target.value);
+        onValue={(value) => {
+          setDraft(value);
           setError(undefined);
         }}
+        variables={variables}
+        known={known}
+        placeholder={placeholder}
+        disabled={saving}
+        sizeClassName="px-2 py-1.5 text-sm"
+        boxClassName="border-field-border-focus bg-field shadow-sm ring-2 ring-focus/30"
         onBlur={() => void commit("stay")}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -94,12 +100,9 @@ export function CellEditor(props: {
             void commit(e.shiftKey ? "left" : "right");
           }
         }}
-        className="block w-full resize-none rounded-md border border-field-border-focus bg-field px-2 py-1.5 text-sm leading-relaxed text-field-foreground shadow-sm outline-none ring-2 ring-focus/30"
       />
-      {saving && <Spinner size="sm" className="absolute top-1.5 right-1.5" />}
-      {(error ?? syntaxError) && (
-        <p className="mt-1 text-xs text-danger">{error ?? syntaxError}</p>
-      )}
+      {saving && <Spinner size="sm" className="absolute right-1.5 bottom-1.5" />}
+      {(error ?? syntaxError) && <p className="mt-1 text-xs text-danger">{error ?? syntaxError}</p>}
       {!syntaxError && diff && (diff.absent.length > 0 || diff.extra.length > 0) && (
         <p className="mt-1 text-xs text-warning">
           {diff.absent.length > 0 && <>{m["variables.absent"]({ variables: formatVariables(diff.absent) })} </>}

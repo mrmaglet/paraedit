@@ -20,6 +20,44 @@ body {
 .var-token[data-warn] {
   @apply bg-warning-soft text-warning-soft-foreground;
 }
+/* The formatter on a displayed placeholder: "price · SEK". */
+.var-fn {
+  @apply ml-1 border-l border-current/25 pl-1 font-sans text-[0.9em] opacity-80;
+}
+.markup-token {
+  @apply rounded bg-default px-1 font-mono text-[0.8em] text-muted;
+}
+.error-token {
+  @apply rounded bg-danger-soft px-0.5 text-danger underline decoration-wavy;
+}
+/* The value put in for a placeholder in a preview. */
+.preview-value {
+  @apply rounded-sm bg-accent-soft/60 px-0.5 text-accent-soft-foreground;
+}
+.preview-value[data-missing] {
+  @apply bg-warning-soft text-warning-soft-foreground;
+}
+
+/* Highlight behind the message editor's textarea: colours only, never widths. */
+.tok {
+  @apply rounded-sm;
+  box-decoration-break: clone;
+}
+.tok-var {
+  @apply bg-accent-soft text-accent-soft-foreground;
+}
+.tok-fn {
+  @apply bg-success-soft text-success-soft-foreground;
+}
+.tok-markup {
+  @apply bg-default text-muted;
+}
+.tok-warn {
+  @apply bg-warning-soft text-warning-soft-foreground;
+}
+.tok-error {
+  @apply bg-danger-soft text-danger underline decoration-wavy;
+}
 
 /* Breadcrumb labels mix the sans and mono fonts, whose glyphs sit at different
    heights in equal line boxes: line them up on the text baseline instead of

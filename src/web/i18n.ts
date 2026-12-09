@@ -45,6 +45,12 @@ export function describe(problem: Problem): string {
       return m["syntax.unopened"]({ ...braces, escaped: "\\}" });
     case "invalid_variable":
       return m["syntax.invalid_variable"]({ text: p["text"] ?? "", escaped: "\\{" });
+    case "invalid_expression":
+      return m["syntax.invalid_expression"]({ text: p["text"] ?? "", example: "{price: number style=currency currency=SEK}" });
+    case "invalid_markup":
+      return m["syntax.invalid_markup"]({ text: p["text"] ?? "", example: "{#b}…{/b}" });
+    case "invalid_message":
+      return m["errors.invalid_message"]({ detail: p["detail"] ?? "" });
     case "invalid_pattern":
       return m["errors.invalid_pattern"]({ placeholder: "{locale}" });
     case "duplicate_pattern":

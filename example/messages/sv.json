@@ -31,5 +31,52 @@
       "checkout": "Till kassan"
     }
   },
-  "flat_key": "Platt nyckel"
+  "flat_key": "Platt nyckel",
+  "demo": {
+    "price": "Nu {price: number style=currency currency=SEK}",
+    "weight": "Vikt: {weight: number style=unit unit=kilogram}",
+    "valid_until": "Gäller till {date: datetime dateStyle=long}",
+    "updated": "Uppdaterad {days: relativetime unit=day numeric=auto}",
+    "terms": "Läs {#link}villkoren{/link} innan du beställer.",
+    "cart_count": [
+      {
+        "declarations": [
+          "input count",
+          "local countExact = count",
+          "local countPlural = count: plural"
+        ],
+        "selectors": ["countExact", "countPlural"],
+        "match": {
+          "countExact=0, countPlural=*": "Varukorgen är tom.",
+          "countExact=*, countPlural=one": "Du har en vara i varukorgen.",
+          "countExact=*, countPlural=*": "Du har {count} varor i varukorgen."
+        }
+      }
+    ],
+    "unit_price": [
+      {
+        "declarations": ["input unit"],
+        "selectors": ["unit"],
+        "match": {
+          "unit=kg": "Jämförpris per kilo",
+          "unit=l": "Jämförpris per liter",
+          "unit=st": "Jämförpris per styck",
+          "unit=*": "Jämförpris"
+        }
+      }
+    ],
+    "rank": [
+      {
+        "declarations": [
+          "input place",
+          "local placeOrdinal = place: plural type=ordinal"
+        ],
+        "selectors": ["placeOrdinal"],
+        "match": {
+          "placeOrdinal=one": "Billigast på {place}:a plats",
+          "placeOrdinal=*": "Billigast på {place}:e plats"
+        }
+      }
+    ]
+  }
 }

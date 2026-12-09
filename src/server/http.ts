@@ -6,7 +6,7 @@ import { ProjectStore, UserError } from "./project.ts";
 import { watchFiles } from "./watch.ts";
 import { applySetup, parseSetupAction, readSetup } from "./setup.ts";
 import { TextSyntaxError } from "../shared/text.ts";
-import type { ErrorResponse, SaveRequest } from "../shared/types.ts";
+import type { ErrorResponse, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -84,13 +84,27 @@ export async function startServer(options: {
     }
 
     if (url.pathname === "/api/messages" && req.method === "PUT") {
-      const body = (await readJson(req)) as Partial<SaveRequest>;
-      if (typeof body.key !== "string" || typeof body.locale !== "string" || typeof body.text !== "string") {
-        throw new UserError("bad_request", "Expected { key, locale, text }.");
+      const body = (await readJson(req)) as Record<string, unknown>;
+      if (typeof body["key"] !== "string") throw new UserError("bad_request", "Expected { key, locale, text } or { key, messages }.");
+      let request: SaveRequest;
+      if (body["messages"] !== undefined) {
+        if (typeof body["messages"] !== "object" || body["messages"] === null || Array.isArray(body["messages"])) {
+          throw new UserError("bad_request", "Expected messages: { [locale]: { selectors, variants } }.");
+        }
+        request = {
+          key: body["key"],
+          messages: body["messages"] as SaveMessagesRequest["messages"],
+          ...(body["declarations"] !== undefined ? { declarations: body["declarations"] as SaveMessagesRequest["declarations"] } : {}),
+        };
+      } else {
+        if (typeof body["locale"] !== "string" || typeof body["text"] !== "string") {
+          throw new UserError("bad_request", "Expected { key, locale, text } or { key, messages }.");
+        }
+        request = { key: body["key"], locale: body["locale"], text: body["text"] };
       }
-      const result = await store.save({ key: body.key, locale: body.locale, text: body.text });
+      const result = await store.save(request);
       sendJson(res, 200, result);
-      broadcast("saved", { revision: result.revision, key: body.key, locale: body.locale });
+      broadcast("saved", { revision: result.revision, key: request.key });
       return;
     }
 

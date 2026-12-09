@@ -6,13 +6,15 @@ import {
   entryIssues,
   groupByParent,
   hasMissing,
+  hasWarnings,
   inScope,
   parentOf,
   sortEntries,
   type Issues,
   type SortColumn,
+  warningLocales,
 } from "../shared/filter.ts";
-import type { Entry } from "../shared/types.ts";
+import type { Declaration, Entry, MessageDraft } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
 import { moveLocale, orderLocales, useStoredFlag, useViewState, withColumnFilter, withGroupFilter, type Filter } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
@@ -69,7 +71,7 @@ export function App() {
           key: entry.key,
           missing: issues.missing,
           empty: issues.empty,
-          mismatch: issues.mismatch.map((m) => m.locale),
+          mismatch: warningLocales(issues),
         })),
       ),
     [analysed],
@@ -105,7 +107,7 @@ export function App() {
     return {
       all: scoped.length,
       missing: scoped.filter(({ issues }) => hasMissing(issues)).length,
-      warnings: scoped.filter(({ issues }) => issues.mismatch.length > 0).length,
+      warnings: scoped.filter(({ issues }) => hasWarnings(issues)).length,
     };
   }, [analysed, view.scope, matchesSearch, passesGroups]);
 
@@ -206,6 +208,14 @@ export function App() {
     async (key: string, locale: string, text: string) => {
       setPinned((current) => new Set(current).add(key));
       await save({ key, locale, text });
+    },
+    [save],
+  );
+  /** Saves whole messages (with variants) of a key, in one or more languages, and optionally its variables. */
+  const onSaveMessages = useCallback(
+    async (key: string, messages: Record<string, MessageDraft>, declarations?: Declaration[]) => {
+      setPinned((current) => new Set(current).add(key));
+      await save({ key, messages, ...(declarations ? { declarations } : {}) });
     },
     [save],
   );
@@ -457,9 +467,10 @@ export function App() {
               baseFirst={view.recordBaseFirst}
               onBaseFirst={(recordBaseFirst) => setView({ recordBaseFirst })}
               hiddenLocales={ordered.filter((l) => !locales.includes(l))}
+              allLocales={catalog.locales}
               baseLocale={catalog.baseLocale}
               position={record.position}
-              onSave={onSave}
+              onSaveMessages={onSaveMessages}
               onClose={closeRecord}
               onStep={(step) => {
                 const next = record.position && listed[record.position.index + step];
@@ -477,6 +488,7 @@ export function App() {
               scope={view.scope}
               onScope={(scope) => setView({ scope })}
               onSave={onSave}
+              onSaveMessages={onSaveMessages}
               sort={sort}
               onSort={onSort}
               groupSort={view.groupSort}
@@ -586,7 +598,7 @@ export function App() {
 
 function passesFilter(issues: Issues, filter: Filter): boolean {
   if (filter === "missing") return hasMissing(issues);
-  if (filter === "warnings") return issues.mismatch.length > 0;
+  if (filter === "warnings") return hasWarnings(issues);
   return true;
 }
 

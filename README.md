@@ -5,10 +5,13 @@ A local web GUI for editing [Paraglide JS](https://inlang.com/m/gerre34r/library
 Run it in your project, and it opens a fast, searchable table with one row per key and one column per language. Edits are written straight back to your message files.
 
 - **Find things fast.** A namespace tree and breadcrumbs follow the nesting in your JSON, and search understands key paths: `exempel.admin` shows everything under `exempel.admin`, at any depth.
-- **See what's missing.** Filter on missing or empty translations, or on *warnings* (a translation whose `{variables}` differ from the base language).
+- **See what's missing.** Filter on missing or empty translations, or on *warnings*: a translation whose `{variables}` differ from the base language, a plural that lacks a form its language needs, a message without an "otherwise" case, or a formatter Paraglide doesn't know.
+- **Plurals, ordinals and select, without reading the docs.** *Vary…* turns a text into cases by count (1 item / 3 items), by rank (1st, 2nd, 3rd), by value (per kilo / per litre) or by exact number (0 → "Your cart is empty"). Every language gets the plural forms its grammar has, shown with example numbers (`few · 2, 3, 4…` in Polish).
+- **Numbers, prices, units and dates.** Click a `{placeholder}` to show it as a price, a measure, a percentage, a date, a time or a relative time ("tomorrow"), with the result for every language as you choose, and the syntax that goes in the file.
+- **Live preview.** Each key's variables get a test value (a stepper for counts, a list for select values, a date picker for dates) and every language shows the text Paraglide would render, with the case it picked highlighted.
 - **Sort and page.** Click a column header to sort by key or by a language's text. Show all rows (the default) or 1000, 500, 100, 50 or 20 per page.
 - **Link files anywhere.** The *Files* dialog shows which JSON files are linked, suggests message files it finds in the project, creates missing ones, and adds or removes languages.
-- **Edit like a spreadsheet.** Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> moves to the next language, <kbd>Esc</kbd> cancels.
+- **Edit like a spreadsheet.** Click a cell and type. <kbd>Enter</kbd> saves and moves down (through a message's cases first), <kbd>Tab</kbd> moves to the next language, <kbd>Esc</kbd> cancels. Typing `{` suggests the key's variables. <kbd>Alt</kbd>+<kbd>Enter</kbd> opens the key as a form, with the variables, cases and previews.
 - **Stays in sync.** When the files change on disk (git pull, your editor, Paraglide tooling), the table reloads by itself.
 - **Leaves your files alone.** Only the messages you changed are rewritten. Order, nesting and everything else are kept, and if your project uses Prettier, the changed files are formatted with your Prettier config.
 
@@ -101,12 +104,24 @@ You can link several patterns. inlang itself merges them and, when it saves, wri
 
 ### Message syntax
 
-Cells show and take Paraglide's message syntax, just as it appears in the JSON files:
+Cells show and take Paraglide's message syntax, just as it appears in the JSON files, highlighted as you type:
 
 - `Hello {name}` – `{name}` is a variable; Paraglide fills it in at runtime.
+- `{price: number style=currency currency=SEK}` – a variable with a formatter and its options. Paraglide compiles `number` (also `style=percent`, `style=unit unit=kilogram`, decimals, notation…), `datetime` (`dateStyle`, `timeStyle`, …), `date`, `time`, `relativetime` (`unit=day`, `numeric=auto`) and `plural`. Write `|two words|` for a value with spaces and `$name` for another variable.
+- `{#link}terms{/link}`, `{#br/}` – markup, for Paraglide's `parts()` API.
 - `\{` and `\}` are literal braces, `\\` is a literal backslash.
 
-Variables are highlighted. A variable that the base language doesn't have is flagged, and so is one that the base language has but the translation is missing.
+A variable that the base language doesn't have is flagged, and so is one that the base language has but the translation is missing. You don't have to type formatters: click a placeholder under a field in the form and pick how it is shown.
+
+### Variants
+
+A message with variants has a text per *case*, as in the JSON files (`"declarations"`, `"selectors"`, `"match"`). paraedit shows the cases in words: `one · 1, 21, 31…` for a plural form with example numbers, `count = 0` for an exact number, `unit = kg` for a value, and *Otherwise* for the fallback (`*`).
+
+- In the table, click a case to edit its text; <kbd>Enter</kbd> goes on to the next case.
+- In the form, add the plural forms a language is missing, an exact number or a value with one click, remove a case, or stop varying on a variable. *Vary…* adds variation to every language at once; *Remove variation* keeps only the "otherwise" text.
+- A missing translation starts from the base language's cases, adapted to the language's plural forms.
+- Variables are shared by all languages of a key. paraedit declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes derived ones that nothing uses any more.
+- Sorting a language column sorts messages with variants by their "otherwise" text: the message's normal sentence, which every message has.
 
 ### Interface language
 
@@ -116,8 +131,7 @@ The interface is itself translated with Paraglide JS (`project.inlang/` and `mes
 
 ## Limitations (v0.1)
 
-- **Variants are read-only.** Messages with plural/select variants (`"match": { … }`) are shown but can't be edited yet. Edit those in the JSON file.
-- Functions and markup inside expressions (e.g. `{count: number}`) are read-only, for the same reason.
+- Expressions with a literal instead of a variable (`{|text| :fn}`), which other inlang plugins can create, are read-only: the message-format plugin can't write them.
 - You can't add, rename or delete keys. paraedit edits translations of keys that exist in at least one language.
 - Only the message-format plugin's `pathPattern` files are watched for changes. Other plugins can be read and written, but changes made to their files outside paraedit aren't picked up automatically.
 - Loading and saving go through `@inlang/sdk`, which writes its own helper files inside `project.inlang/` (`cache/`, `.lix/`, a `.gitignore` that ignores them, …), just like Paraglide's own tooling.

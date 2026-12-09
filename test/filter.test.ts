@@ -5,11 +5,11 @@ import type { Entry } from "../src/shared/types.ts";
 const cell = (text: string, variables: string[] = []) => ({ text, editable: true, variables });
 
 const entries: Entry[] = [
-  { key: "exempel.admin.users.title", cells: { sv: cell("Användare"), en: cell("Users") } },
-  { key: "exempel.admin.users.invite", cells: { sv: cell("Bjud in {email}", ["email"]), en: cell("Invite {mail}", ["mail"]) } },
-  { key: "exempel.administration.x", cells: { sv: cell("Admin") } },
-  { key: "exempel.shop.checkout", cells: { sv: cell("Till kassan"), en: cell("") } },
-  { key: "other.exempel.admin", cells: { sv: cell("Annat") } },
+  { key: "exempel.admin.users.title", cells: { sv: cell("Användare"), en: cell("Users") }, declarations: [] },
+  { key: "exempel.admin.users.invite", cells: { sv: cell("Bjud in {email}", ["email"]), en: cell("Invite {mail}", ["mail"]) }, declarations: [] },
+  { key: "exempel.administration.x", cells: { sv: cell("Admin") }, declarations: [] },
+  { key: "exempel.shop.checkout", cells: { sv: cell("Till kassan"), en: cell("") }, declarations: [] },
+  { key: "other.exempel.admin", cells: { sv: cell("Annat") }, declarations: [] },
 ];
 
 const find = (query: string) => entries.filter((e) => matchesQuery(e, query, ["sv", "en"])).map((e) => e.key);
@@ -85,8 +85,9 @@ test("entryIssues", () => {
     missing: ["de"],
     empty: [],
     mismatch: [{ locale: "en", absent: ["email"], extra: ["mail"] }],
+    problems: [],
   });
-  expect(issues("exempel.shop.checkout")).toEqual({ missing: ["de"], empty: ["en"], mismatch: [] });
+  expect(issues("exempel.shop.checkout")).toEqual({ missing: ["de"], empty: ["en"], mismatch: [], problems: [] });
 });
 
 test("compareKeys keeps a namespace's own keys together, before sub-namespaces", () => {

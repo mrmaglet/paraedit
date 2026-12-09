@@ -30,5 +30,52 @@
       "checkout": "Checkout"
     }
   },
-  "flat_key": "Flat key"
+  "flat_key": "Flat key",
+  "demo": {
+    "price": "Now {price: number style=currency currency=SEK}",
+    "weight": "Weight: {weight: number style=unit unit=kilogram}",
+    "valid_until": "Valid until {date: datetime dateStyle=long}",
+    "updated": "Updated {days: relativetime unit=day numeric=auto}",
+    "terms": "Read the {#link}terms{/link} before you order.",
+    "cart_count": [
+      {
+        "declarations": [
+          "input count",
+          "local countExact = count",
+          "local countPlural = count: plural"
+        ],
+        "selectors": ["countExact", "countPlural"],
+        "match": {
+          "countExact=0, countPlural=*": "Your cart is empty.",
+          "countExact=*, countPlural=one": "You have one item in your cart.",
+          "countExact=*, countPlural=*": "You have {count} items in your cart."
+        }
+      }
+    ],
+    "unit_price": [
+      {
+        "declarations": ["input unit"],
+        "selectors": ["unit"],
+        "match": {
+          "unit=kg": "Comparison price per kilo",
+          "unit=l": "Comparison price per litre",
+          "unit=*": "Comparison price"
+        }
+      }
+    ],
+    "rank": [
+      {
+        "declarations": [
+          "input place",
+          "local placeOrdinal = place: plural type=ordinal"
+        ],
+        "selectors": ["placeOrdinal"],
+        "match": {
+          "placeOrdinal=one": "Cheapest in {place}st place",
+          "placeOrdinal=two": "Cheapest in {place}nd place",
+          "placeOrdinal=*": "Cheapest in {place}th place"
+        }
+      }
+    ]
+  }
 }

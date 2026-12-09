@@ -2,14 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadProjectFromDirectory, saveProjectToDirectory, type InlangProject } from "@inlang/sdk";
-import type { Catalog, Cell, Entry, ErrorCode, SaveRequest } from "../shared/types.ts";
-import {
-  isSimplePattern,
-  patternToText,
-  patternVariables,
-  textToPattern,
-  type PatternNode,
-} from "../shared/text.ts";
+import type { Catalog, Cell, Declaration, Entry, ErrorCode, MessageDraft, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
+import { isEditablePattern, patternToText, textToPattern, type LooseNode } from "../shared/text.ts";
+import { draftVariables, plainDraft, representative, settleDeclarations, sortVariants } from "../shared/message.ts";
 import { formatWithProjectPrettier } from "./format.ts";
 import { compareKeys } from "../shared/filter.ts";
 
@@ -20,7 +15,7 @@ type Match =
 /** A request the user can fix; `code` and `params` let the UI translate it. */
 export class UserError extends Error {
   constructor(
-    readonly code: Exclude<ErrorCode, "unclosed" | "unopened" | "invalid_variable" | "internal">,
+    readonly code: Exclude<ErrorCode, "unclosed" | "unopened" | "invalid_variable" | "invalid_expression" | "invalid_markup" | "internal">,
     message: string,
     readonly params: Record<string, string> = {},
   ) {
@@ -161,84 +156,102 @@ export class ProjectStore {
     }
   }
 
-  async #save({ key, locale, text }: SaveRequest): Promise<{ entry: Entry; revision: number }> {
-    const owner = this.#owners.get(key);
-    const source = this.#sources[owner?.locales.get(locale) ?? owner?.key ?? 0];
-    if (!source) throw new Error("Project is not loaded");
-    const project = source.project;
-    const settings = await project.settings.get();
-    if (!settings.locales.includes(locale)) throw new UserError("unknown_locale", `Unknown language: ${locale}`, { locale });
-
-    const pattern = textToPattern(text);
-    const db = project.db;
-
-    const bundle = await db
-      .selectFrom("inlang_bundle")
-      .select(["id", "declarations"])
-      .where("id", "=", key)
-      .executeTakeFirst();
-    if (!bundle) throw new UserError("unknown_key", `Unknown key: ${key}`, { key });
-
-    const message = await db
-      .selectFrom("inlang_message")
-      .select(["id", "selectors"])
-      .where("bundle_id", "=", key)
-      .where("locale", "=", locale)
-      .executeTakeFirst();
-
-    if (message) {
-      const variants = await db
-        .selectFrom("inlang_variant")
-        .select(["id", "matches", "pattern"])
-        .where("message_id", "=", message.id)
-        .execute();
-      const only = variants[0];
-      if (
-        variants.length !== 1 ||
-        !only ||
-        message.selectors.length > 0 ||
-        only.matches.length > 0 ||
-        !isSimplePattern(only.pattern as PatternNode[])
-      ) {
-        throw new UserError("not_editable", "This message has variants or functions and can't be edited in paraedit yet.");
-      }
-      await db.updateTable("inlang_variant").set({ pattern }).where("id", "=", only.id).execute();
+  async #save(request: SaveRequest): Promise<{ entry: Entry; revision: number }> {
+    const current = this.#catalog?.entries.find((e) => e.key === request.key);
+    if (!current) throw new UserError("unknown_key", `Unknown key: ${request.key}`, { key: request.key });
+    let messages: Record<string, MessageDraft>;
+    let declarations: Declaration[] | undefined;
+    if ("messages" in request) {
+      messages = validateMessages(request.messages);
+      declarations = request.declarations === undefined ? undefined : validateDeclarations(request.declarations);
     } else {
-      const created = await db
-        .insertInto("inlang_message")
-        .values({ bundle_id: key, locale })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await db.insertInto("inlang_variant").values({ message_id: created.id, pattern }).execute();
+      // Plain text only goes to a message without variants; those are saved whole.
+      const cell = current.cells[request.locale];
+      if (cell?.variants || cell?.editable === false) {
+        throw new UserError("not_editable", "This message has variants; save it with its variants.");
+      }
+      textToPattern(request.text);
+      messages = { [request.locale]: plainDraft(request.text) };
     }
 
-    // Keep the bundle's input declarations in step with the variables used.
-    const declared = new Set(bundle.declarations.map((d) => d.name));
-    const added = patternVariables(pattern).filter((name) => !declared.has(name));
-    if (added.length > 0) {
-      await db
-        .updateTable("inlang_bundle")
-        .set({
-          declarations: [
-            ...bundle.declarations,
-            ...added.map((name) => ({ type: "input-variable" as const, name })),
-          ],
-        })
-        .where("id", "=", key)
-        .execute();
+    // Every language's message after the save, to settle the key's variables.
+    const after = new Map<string, MessageDraft>(Object.entries(current.cells).map(([l, cell]) => [l, cellDraft(cell)]));
+    for (const [locale, draft] of Object.entries(messages)) after.set(locale, draft);
+    const settled = settleDeclarations(declarations ?? current.declarations, [...after.values()]);
+
+    const owner = this.#owners.get(request.key);
+    // Each source (set of files) that holds one of the messages saves its own.
+    const bySource = new Map<number, string[]>();
+    for (const locale of Object.keys(messages)) {
+      const index = owner?.locales.get(locale) ?? owner?.key ?? 0;
+      bySource.set(index, [...(bySource.get(index) ?? []), locale]);
+    }
+    // The key's variables are shared: sources that hold the key but none of the saved languages still get them.
+    if (owner && !bySource.has(owner.key)) bySource.set(owner.key, []);
+
+    for (const [index, locales] of bySource) {
+      const source = this.#sources[index];
+      if (!source) throw new Error("Project is not loaded");
+      const settings = await source.project.settings.get();
+      for (const locale of locales) {
+        if (!settings.locales.includes(locale)) throw new UserError("unknown_locale", `Unknown language: ${locale}`, { locale });
+      }
     }
 
     const before = this.#readFiles(this.#messageFiles());
-    const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
-    await saveProjectToDirectory({ project, path: dir, fs });
-    const after = this.#readFiles(this.#messageFiles());
-    const changed = [...after].filter(([file, content]) => content !== null && content !== before.get(file));
+    for (const [index, locales] of bySource) {
+      const source = this.#sources[index]!;
+      const db = source.project.db;
+      const bundle = await db.selectFrom("inlang_bundle").select(["id"]).where("id", "=", request.key).executeTakeFirst();
+      if (!bundle) {
+        if (locales.length === 0) continue;
+        throw new UserError("unknown_key", `Unknown key: ${request.key}`, { key: request.key });
+      }
+      await db.updateTable("inlang_bundle").set({ declarations: settled as never }).where("id", "=", request.key).execute();
+      for (const locale of locales) {
+        const draft = messages[locale]!;
+        const selectors = draft.selectors.map((name) => ({ type: "variable-reference" as const, name }));
+        const existing = await db
+          .selectFrom("inlang_message")
+          .select(["id"])
+          .where("bundle_id", "=", request.key)
+          .where("locale", "=", locale)
+          .executeTakeFirst();
+        let messageId: string;
+        if (existing) {
+          messageId = existing.id;
+          await db.updateTable("inlang_message").set({ selectors }).where("id", "=", messageId).execute();
+          await db.deleteFrom("inlang_variant").where("message_id", "=", messageId).execute();
+        } else {
+          const created = await db
+            .insertInto("inlang_message")
+            .values({ bundle_id: request.key, locale, selectors })
+            .returning("id")
+            .executeTakeFirstOrThrow();
+          messageId = created.id;
+        }
+        for (const variant of draft.variants) {
+          const matches = draft.selectors.map((key) => {
+            const value = variant.match[key] ?? "*";
+            return value === "*" ? { type: "catchall-match" as const, key } : { type: "literal-match" as const, key, value };
+          });
+          await db
+            .insertInto("inlang_variant")
+            .values({ message_id: messageId, matches, pattern: textToPattern(variant.text) as never })
+            .execute();
+        }
+      }
+      const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
+      await saveProjectToDirectory({ project: source.project, path: dir, fs });
+    }
+    const afterFiles = this.#readFiles(this.#messageFiles());
+    const changed = [...afterFiles].filter(([file, content]) => content !== null && content !== before.get(file));
     for (const [file] of changed) await formatWithProjectPrettier(file);
 
     this.#catalog = await this.#buildCatalog();
     this.#takeSnapshot();
-    const entry = this.#catalog.entries.find((e) => e.key === key);
-    if (!entry) throw new Error(`Key disappeared after save: ${key}`);
+    const entry = this.#catalog.entries.find((e) => e.key === request.key);
+    if (!entry) throw new Error(`Key disappeared after save: ${request.key}`);
     return { entry, revision: this.#catalog.revision };
   }
 
@@ -254,7 +267,7 @@ export class ProjectStore {
     for (const [index, source] of this.#sources.entries()) {
       const db = source.project.db;
       const [bundles, messages, variants, sourceErrors] = await Promise.all([
-        db.selectFrom("inlang_bundle").select(["id"]).execute(),
+        db.selectFrom("inlang_bundle").select(["id", "declarations"]).execute(),
         db.selectFrom("inlang_message").select(["id", "bundle_id", "locale", "selectors"]).execute(),
         db.selectFrom("inlang_variant").select(["id", "message_id", "matches", "pattern"]).execute(),
         source.project.errors.get(),
@@ -263,19 +276,25 @@ export class ProjectStore {
 
       const variantsByMessage = Map.groupBy(variants, (v) => v.message_id);
       const bundleIds = new Set(bundles.map((b) => b.id));
+      const declarationsOf = new Map(bundles.map((b) => [b.id, (b.declarations ?? []) as unknown as Declaration[]]));
       for (const id of bundleIds) {
         if (entries.has(id)) {
           errors.push(`The key "${id}" is in the files of both ${entries.get(id)!.source} and ${source.pattern}; paraedit edits the first.`);
           continue;
         }
-        entries.set(id, several ? { key: id, cells: {}, source: source.pattern } : { key: id, cells: {} });
+        const declarations = declarationsOf.get(id) ?? [];
+        entries.set(id, several ? { key: id, cells: {}, declarations, source: source.pattern } : { key: id, cells: {}, declarations });
         owners.set(id, { key: index, locales: new Map() });
       }
       for (const message of messages) {
         const entry = entries.get(message.bundle_id);
         const owner = owners.get(message.bundle_id);
         if (!entry || !owner || !bundleIds.has(message.bundle_id) || entry.cells[message.locale]) continue;
-        entry.cells[message.locale] = toCell(message.selectors.length, variantsByMessage.get(message.id) ?? []);
+        entry.cells[message.locale] = toCell(
+          message.selectors.map((s) => s.name),
+          (variantsByMessage.get(message.id) ?? []) as { matches: Match[]; pattern: unknown }[],
+          entry.declarations,
+        );
         owner.locales.set(message.locale, index);
       }
     }
@@ -319,26 +338,98 @@ export class ProjectStore {
   }
 }
 
-function toCell(
-  selectorCount: number,
-  variants: { matches: Match[]; pattern: unknown }[],
-): Cell {
+function toCell(selectors: string[], variants: { matches: Match[]; pattern: unknown }[], declarations: Declaration[]): Cell {
   const only = variants[0];
-  if (variants.length === 1 && only && selectorCount === 0 && only.matches.length === 0) {
-    const pattern = only.pattern as PatternNode[];
-    return { text: patternToText(pattern), editable: isSimplePattern(pattern), variables: patternVariables(pattern) };
+  const editable = variants.every((v) => isEditablePattern(v.pattern as LooseNode[]));
+  if (variants.length === 1 && only && selectors.length === 0 && only.matches.length === 0) {
+    const text = patternToText(only.pattern as LooseNode[]);
+    return { text, editable, variables: draftVariables({ text }, declarations) };
   }
-  const variables = new Set<string>();
-  for (const v of variants) for (const name of patternVariables(v.pattern as PatternNode[])) variables.add(name);
+  const listed = variants.map((v) => ({
+    match: Object.fromEntries([
+      ...selectors.map((s) => [s, "*"]),
+      ...v.matches.filter((m) => selectors.includes(m.key)).map((m) => [m.key, m.type === "literal-match" ? m.value : "*"]),
+    ]) as Record<string, string>,
+    text: patternToText(v.pattern as LooseNode[]),
+  }));
+  const sorted = sortVariants(listed, selectors, declarations);
   return {
-    text: "",
-    editable: false,
-    variables: [...variables],
-    variants: variants.map((v) => ({
-      match: v.matches.map((m) => (m.type === "literal-match" ? `${m.key}=${m.value}` : `${m.key}=*`)).join(", ") || "*",
-      text: patternToText(v.pattern as PatternNode[]),
-    })),
+    text: representative(sorted, selectors)?.text ?? "",
+    editable,
+    variables: draftVariables({ selectors, variants: sorted }, declarations),
+    selectors,
+    variants: sorted,
   };
+}
+
+/** A cell as the message it is, for saving it again. */
+function cellDraft(cell: Cell): MessageDraft {
+  return cell.variants ? { selectors: cell.selectors ?? [], variants: cell.variants } : plainDraft(cell.text);
+}
+
+const NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+
+function invalid(detail: string): UserError {
+  return new UserError("invalid_message", `Invalid message: ${detail}`, { detail });
+}
+
+/** Checks the shape of saved messages; texts are parsed (TextSyntaxError) on the way in. */
+function validateMessages(messages: Record<string, unknown>): Record<string, MessageDraft> {
+  const out: Record<string, MessageDraft> = {};
+  for (const [locale, value] of Object.entries(messages)) {
+    const draft = value as Partial<MessageDraft> | null;
+    if (!draft || !Array.isArray(draft.selectors) || !Array.isArray(draft.variants)) throw invalid(`${locale}: expected { selectors, variants }`);
+    const selectors = draft.selectors;
+    if (!selectors.every((s): s is string => typeof s === "string" && NAME.test(s))) throw invalid(`${locale}: invalid selector`);
+    if (new Set(selectors).size !== selectors.length) throw invalid(`${locale}: a selector is listed twice`);
+    if (draft.variants.length === 0) throw invalid(`${locale}: a message needs at least one variant`);
+    if (selectors.length === 0 && draft.variants.length !== 1) throw invalid(`${locale}: without selectors a message has one variant`);
+    const seen = new Set<string>();
+    const variants = draft.variants.map((v) => {
+      if (!v || typeof v.text !== "string" || typeof v.match !== "object" || v.match === null) throw invalid(`${locale}: expected { match, text }`);
+      const match: Record<string, string> = {};
+      for (const s of selectors) {
+        const m = (v.match as Record<string, unknown>)[s] ?? "*";
+        if (typeof m !== "string" || m.trim() === "" || /[,=]/.test(m)) throw invalid(`${locale}: invalid value for ${s}`);
+        match[s] = m.trim();
+      }
+      const id = selectors.map((s) => match[s]).join("\u0000");
+      if (seen.has(id)) throw invalid(`${locale}: two variants match the same values`);
+      seen.add(id);
+      textToPattern(v.text);
+      return { match, text: v.text };
+    });
+    out[locale] = { selectors, variants };
+  }
+  return out;
+}
+
+function validateDeclarations(value: unknown): Declaration[] {
+  if (!Array.isArray(value)) throw invalid("declarations must be a list");
+  const names = new Set<string>();
+  return value.map((d: Partial<Declaration> & { value?: { arg?: { type?: string; name?: string; value?: string }; annotation?: { name?: string; options?: unknown[] } } }) => {
+    if (!d || typeof d.name !== "string" || !NAME.test(d.name) || names.has(d.name)) throw invalid("invalid or repeated variable name");
+    names.add(d.name);
+    if (d.type === "input-variable") return { type: "input-variable", name: d.name };
+    if (d.type !== "local-variable" || !d.value?.arg) throw invalid(`${d.name}: unknown declaration`);
+    const { arg, annotation } = d.value;
+    if (arg.type === "variable-reference" ? typeof arg.name !== "string" || !NAME.test(arg.name) : arg.type !== "literal" || typeof arg.value !== "string") {
+      throw invalid(`${d.name}: invalid value`);
+    }
+    if (annotation !== undefined) {
+      if (typeof annotation.name !== "string" || !/^[\p{L}_][\p{L}\p{N}_:.-]*$/u.test(annotation.name) || !Array.isArray(annotation.options)) {
+        throw invalid(`${d.name}: invalid function`);
+      }
+      for (const o of annotation.options as { name?: unknown; value?: { type?: string; name?: unknown; value?: unknown } }[]) {
+        const ok =
+          typeof o?.name === "string" &&
+          /^[^\s=|{}$]+$/.test(o.name) &&
+          (o.value?.type === "literal" ? typeof o.value.value === "string" && !/\s/.test(o.value.value) : o.value?.type === "variable-reference" && typeof o.value.name === "string");
+        if (!ok) throw invalid(`${d.name}: invalid option`);
+      }
+    }
+    return d as Declaration;
+  });
 }
 
 function readOrNull(file: string): string | null {
