@@ -3,6 +3,10 @@
   "language": {
     "menu_label": "Language"
   },
+  "theme": {
+    "to_dark": "Switch to dark mode",
+    "to_light": "Switch to light mode"
+  },
   "header": {
     "search_label": "Search",
     "search_placeholder": "Search keys or text, e.g. settings.account",

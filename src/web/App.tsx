@@ -24,6 +24,7 @@ import { LanguageMenu } from "./components/LanguageMenu.tsx";
 import { FilesDialog } from "./components/FilesDialog.tsx";
 import { Flag } from "./components/Flag.tsx";
 import { Pager } from "./components/Pager.tsx";
+import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { Folder, PanelLeft } from "./components/icons.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
@@ -634,6 +635,7 @@ export function App() {
         >
           {m["footer.file_count"]({ count: catalog.files.length })}
         </button>
+        <ThemeToggle />
         <LanguageMenu />
       </footer>
       <FilesDialog isOpen={filesOpen} onOpenChange={setFilesOpen} />

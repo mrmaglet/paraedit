@@ -3,6 +3,10 @@
   "language": {
     "menu_label": "Språk"
   },
+  "theme": {
+    "to_dark": "Byt till mörkt läge",
+    "to_light": "Byt till ljust läge"
+  },
   "header": {
     "search_label": "Sök",
     "search_placeholder": "Sök nyckel eller text, t.ex. settings.account",
