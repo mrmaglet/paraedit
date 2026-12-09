@@ -118,7 +118,14 @@
     "add_locale": "Add language",
     "add_locale_hint": "Adds the language to the project and creates an empty file for it in every linked location.",
     "remove_locale": "Remove {language}",
-    "remove_locale_hint": "Removes the language from the project. Its files stay on disk.",
+    "remove_locale_hint": "Removes the language from the project. You choose whether its files are deleted.",
+    "remove_confirm_title": "Remove {language}?",
+    "remove_confirm_text": "The language is removed from the project settings. This can't be undone from paraedit.",
+    "remove_confirm_delete": "Also delete its files",
+    "remove_confirm_no_files": "The language has no files on disk.",
+    "remove_confirm_keep": "The files stay on disk.",
+    "remove_confirm_button": "Remove",
+    "cancel": "Cancel",
     "close": "Close"
   },
   "errors": {

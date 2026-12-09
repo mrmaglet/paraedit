@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Button, Input, Label, Modal, Spinner, TextField } from "@heroui/react";
+import { AlertDialog, Button, Checkbox, Input, Label, Modal, Spinner, TextField } from "@heroui/react";
 import type { Setup, SetupAction } from "../../shared/types.ts";
 import { changeSetup, fetchSetup } from "../api.ts";
 import { ApiError, describe, languageName, m } from "../i18n.ts";
@@ -20,6 +20,9 @@ export function FilesDialog(props: { isOpen: boolean; onOpenChange: (open: boole
   const [busy, setBusy] = useState(false);
   const [pattern, setPattern] = useState("");
   const [locale, setLocale] = useState("");
+  /** The language waiting for "are you sure?", and whether to delete its files. */
+  const [removing, setRemoving] = useState<string>();
+  const [deleteFiles, setDeleteFiles] = useState(true);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -45,6 +48,14 @@ export function FilesDialog(props: { isOpen: boolean; onOpenChange: (open: boole
     e.preventDefault();
     if (pattern.trim() && (await run({ action: "add_pattern", pattern }))) setPattern("");
   };
+  const confirmRemove = async () => {
+    if (removing && (await run({ action: "remove_locale", locale: removing, deleteFiles }))) setRemoving(undefined);
+  };
+  const askRemove = (l: string) => {
+    setDeleteFiles(true);
+    setRemoving(l);
+  };
+
   const submitLocale = async (e: FormEvent) => {
     e.preventDefault();
     if (locale.trim() && (await run({ action: "add_locale", locale }))) setLocale("");
@@ -219,7 +230,7 @@ export function FilesDialog(props: { isOpen: boolean; onOpenChange: (open: boole
                               className="grid size-4 place-items-center rounded-full text-muted hover:bg-danger-soft hover:text-danger"
                               aria-label={m["files.remove_locale"]({ language: l })}
                               title={`${m["files.remove_locale"]({ language: l })}. ${m["files.remove_locale_hint"]()}`}
-                              onClick={() => void run({ action: "remove_locale", locale: l })}
+                              onClick={() => askRemove(l)}
                             >
                               ×
                             </button>
@@ -250,7 +261,84 @@ export function FilesDialog(props: { isOpen: boolean; onOpenChange: (open: boole
           </Modal.Footer>
         </Modal.Dialog>
       </Modal.Container>
+      {setup && (
+        <RemoveLocaleDialog
+          locale={removing}
+          files={removing ? setup.patterns.flatMap((p) => p.files.filter((f) => f.locale === removing && f.exists).map((f) => f.path)) : []}
+          deleteFiles={deleteFiles}
+          onDeleteFilesChange={setDeleteFiles}
+          busy={busy}
+          error={error}
+          onConfirm={() => void confirmRemove()}
+          onCancel={() => setRemoving(undefined)}
+        />
+      )}
     </Modal.Backdrop>
+  );
+}
+
+/** "Are you sure?" before a language is removed, with the choice to delete its files. */
+function RemoveLocaleDialog(props: {
+  locale: string | undefined;
+  files: string[];
+  deleteFiles: boolean;
+  onDeleteFilesChange: (value: boolean) => void;
+  busy: boolean;
+  error: string | undefined;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { locale, files, deleteFiles, busy } = props;
+  const language = locale ? `${safeLanguageName(locale)} (${locale})` : "";
+  return (
+    <AlertDialog.Backdrop isOpen={locale !== undefined} onOpenChange={(open) => !open && !busy && props.onCancel()}>
+      <AlertDialog.Container>
+        <AlertDialog.Dialog className="sm:max-w-md">
+          <AlertDialog.Header>
+            <AlertDialog.Icon status="danger" />
+            <AlertDialog.Heading>{m["files.remove_confirm_title"]({ language })}</AlertDialog.Heading>
+          </AlertDialog.Header>
+          <AlertDialog.Body className="space-y-3 text-sm">
+            <p>{m["files.remove_confirm_text"]()}</p>
+            {files.length === 0 ? (
+              <p className="text-muted">{m["files.remove_confirm_no_files"]()}</p>
+            ) : (
+              <div className="space-y-2">
+                <Checkbox isSelected={deleteFiles} onChange={props.onDeleteFilesChange} isDisabled={busy}>
+                  <Checkbox.Content>
+                    <Checkbox.Control>
+                      <Checkbox.Indicator />
+                    </Checkbox.Control>
+                    <Label>{m["files.remove_confirm_delete"]()}</Label>
+                  </Checkbox.Content>
+                </Checkbox>
+                <ul className={`space-y-0.5 rounded-md bg-surface-secondary px-3 py-2 font-mono text-xs ${deleteFiles ? "text-danger line-through" : "text-muted"}`}>
+                  {files.map((f) => (
+                    <li key={f} className="truncate" title={f}>
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+                {!deleteFiles && <p className="text-xs text-muted">{m["files.remove_confirm_keep"]()}</p>}
+              </div>
+            )}
+            {props.error && (
+              <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-danger-soft-foreground">
+                {props.error}
+              </p>
+            )}
+          </AlertDialog.Body>
+          <AlertDialog.Footer>
+            <Button variant="secondary" isDisabled={busy} onPress={props.onCancel}>
+              {m["files.cancel"]()}
+            </Button>
+            <Button variant="danger" isDisabled={busy} onPress={props.onConfirm}>
+              {m["files.remove_confirm_button"]()}
+            </Button>
+          </AlertDialog.Footer>
+        </AlertDialog.Dialog>
+      </AlertDialog.Container>
+    </AlertDialog.Backdrop>
   );
 }
 

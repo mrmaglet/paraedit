@@ -93,5 +93,5 @@ export type SetupAction =
   | { action: "add_pattern"; pattern: string }
   | { action: "remove_pattern"; pattern: string }
   | { action: "add_locale"; locale: string }
-  | { action: "remove_locale"; locale: string }
+  | { action: "remove_locale"; locale: string; deleteFiles?: boolean }
   | { action: "create_file"; pattern: string; locale: string };

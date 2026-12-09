@@ -71,9 +71,10 @@ export async function applySetup(projectPath: string, change: SetupAction): Prom
       if (change.locale === settings["baseLocale"]) {
         throw new UserError("base_locale", "The base language can't be removed.", { locale: change.locale });
       }
-      // The files stay on disk; only the project stops using the language.
+      // Settings first, so the reload no longer looks for the files.
       settings["locales"] = locales.filter((l) => l !== change.locale);
       await writeSettings(projectPath, settings);
+      if (change.deleteFiles) for (const pattern of patterns) deleteMessageFile(root, pattern, change.locale);
       return;
     }
     case "create_file": {
@@ -100,8 +101,9 @@ export function parseSetupAction(body: unknown): SetupAction {
     case "remove_pattern":
       return { action: b["action"], pattern: str("pattern") };
     case "add_locale":
+      return { action: "add_locale", locale: str("locale") };
     case "remove_locale":
-      return { action: b["action"], locale: str("locale") };
+      return { action: "remove_locale", locale: str("locale"), deleteFiles: b["deleteFiles"] === true };
     case "create_file":
       return { action: "create_file", pattern: str("pattern"), locale: str("locale") };
     default:
@@ -169,6 +171,26 @@ function createMessageFile(file: string): void {
   if (fs.existsSync(file)) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify({ $schema: MESSAGE_SCHEMA }, null, 2)}\n`);
+}
+
+/**
+ * Deletes a language's file for one pattern, and the language's folder if the
+ * pattern has one (./locales/{locale}/common.json) and it is left empty.
+ */
+function deleteMessageFile(root: string, pattern: string, locale: string): void {
+  const file = resolvePattern(root, pattern, locale);
+  fs.rmSync(file, { force: true });
+  const placeholder = pattern.search(/\{(locale|languageTag)\}/);
+  const slash = placeholder === -1 ? -1 : pattern.indexOf("/", placeholder);
+  if (slash === -1) return;
+  const localeDir = resolvePattern(root, pattern.slice(0, slash), locale);
+  for (let dir = path.dirname(file); dir.startsWith(localeDir); dir = path.dirname(dir)) {
+    try {
+      fs.rmdirSync(dir); // only succeeds when empty
+    } catch {
+      return;
+    }
+  }
 }
 
 function setPatterns(settings: Record<string, unknown>, patterns: string[]): void {

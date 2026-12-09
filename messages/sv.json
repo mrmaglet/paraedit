@@ -118,7 +118,14 @@
     "add_locale": "Lägg till språk",
     "add_locale_hint": "Lägger till språket i projektet och skapar en tom fil för det på varje länkad plats.",
     "remove_locale": "Ta bort {language}",
-    "remove_locale_hint": "Tar bort språket från projektet. Filerna ligger kvar på disken.",
+    "remove_locale_hint": "Tar bort språket från projektet. Du väljer om filerna ska raderas.",
+    "remove_confirm_title": "Ta bort {language}?",
+    "remove_confirm_text": "Språket tas bort ur projektets inställningar. Det går inte att ångra i paraedit.",
+    "remove_confirm_delete": "Radera även filerna",
+    "remove_confirm_no_files": "Språket har inga filer på disken.",
+    "remove_confirm_keep": "Filerna ligger kvar på disken.",
+    "remove_confirm_button": "Ta bort",
+    "cancel": "Avbryt",
     "close": "Stäng"
   },
   "errors": {

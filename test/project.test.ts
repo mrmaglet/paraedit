@@ -245,7 +245,7 @@ describe("linking files", () => {
     await expect(link({ action: "remove_pattern", pattern: "./messages/{locale}.json" })).rejects.toMatchObject({ code: "last_pattern" });
   });
 
-  test("adding a language creates its files; removing it keeps them", async () => {
+  test("adding a language creates its files; removing it keeps or deletes them", async () => {
     await link({ action: "add_locale", locale: "pt_br" });
     expect(settings().locales).toEqual(["sv", "en", "pt-BR"]);
     expect(json("pt-BR")).toEqual({ $schema: "https://inlang.com/schema/inlang-message-format" });
@@ -254,7 +254,13 @@ describe("linking files", () => {
     await link({ action: "remove_locale", locale: "pt-BR" });
     expect(settings().locales).toEqual(["sv", "en"]);
     expect(fs.existsSync(file("pt-BR"))).toBe(true);
-  });
+
+    await link({ action: "add_locale", locale: "de" });
+    expect(fs.existsSync(file("de"))).toBe(true);
+    await link({ action: "remove_locale", locale: "de", deleteFiles: true });
+    expect(settings().locales).toEqual(["sv", "en"]);
+    expect(fs.existsSync(file("de"))).toBe(false);
+  }, 60_000);
 
   test("setup lists files and suggests unlinked ones", () => {
     fs.mkdirSync(path.join(dir, "src", "locales", "en"), { recursive: true });
