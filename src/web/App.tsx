@@ -14,7 +14,7 @@ import {
 } from "../shared/filter.ts";
 import type { Entry } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
-import { useViewState, withGroupFilter, type Filter } from "./state.ts";
+import { moveLocale, orderLocales, useViewState, withGroupFilter, type Filter } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { LanguageMenu } from "./components/LanguageMenu.tsx";
@@ -38,9 +38,18 @@ export function App() {
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
   useEffect(() => setPinned(new Set()), [view.scope, view.query, view.filter, groupsKey]);
 
+  const ordered = useMemo(() => (catalog ? orderLocales(catalog.locales, view.order) : []), [catalog, view.order]);
   const locales = useMemo(
-    () => (catalog ? catalog.locales.filter((l) => l === catalog.baseLocale || !view.hidden.includes(l)) : []),
-    [catalog, view.hidden],
+    () => (catalog ? ordered.filter((l) => l === catalog.baseLocale || !view.hidden.includes(l)) : []),
+    [catalog, ordered, view.hidden],
+  );
+  const onMoveLocale = useCallback(
+    (locale: string, target: string, after: boolean) => {
+      const next = moveLocale(ordered, locale, target, after);
+      // The catalog's own order needs no entry in the URL.
+      setView({ order: next.every((l, i) => l === catalog?.locales[i]) ? [] : next });
+    },
+    [ordered, catalog, setView],
   );
 
   const analysed = useMemo(() => {
@@ -246,34 +255,43 @@ export function App() {
             <Folder className="size-3.5" />
             {m["header.files"]()}
           </Button>
-          {catalog.locales.length > 1 && (
-            <div className="flex items-center text-xs" role="group" aria-label={m["header.visible_locales"]()}>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 min-w-0 px-2 text-xs"
-                isDisabled={view.hidden.length === 0}
-                aria-label={m["header.show_all_hint"]()}
-                onPress={() => setView({ hidden: [] })}
-              >
-                {m["header.show_all_locales"]()}
-              </Button>
-              <span className="text-muted" aria-hidden>
-                /
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 min-w-0 px-2 text-xs"
-                isDisabled={catalog.locales.every((l) => l === catalog.baseLocale || view.hidden.includes(l))}
-                aria-label={m["header.hide_all_hint"]()}
-                onPress={() => setView({ hidden: catalog.locales.filter((l) => l !== catalog.baseLocale) })}
-              >
-                {m["header.hide_all_locales"]()}
-              </Button>
-            </div>
-          )}
-          {catalog.locales.map((locale) => {
+          {catalog.locales.length > 1 &&
+            (() => {
+              // Each shortcut lights up only when the language toggles match it; a custom mix lights neither.
+              const others = catalog.locales.filter((l) => l !== catalog.baseLocale);
+              const allShown = others.every((l) => !view.hidden.includes(l));
+              const noneShown = others.every((l) => view.hidden.includes(l));
+              const shortcut = (active: boolean) =>
+                `h-7 min-w-0 px-2 text-xs ${active ? "bg-default font-medium text-foreground" : "text-muted"}`;
+              return (
+                <div className="flex items-center text-xs" role="group" aria-label={m["header.visible_locales"]()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={shortcut(allShown)}
+                    aria-pressed={allShown}
+                    aria-label={m["header.show_all_hint"]()}
+                    onPress={() => setView({ hidden: [] })}
+                  >
+                    {m["header.show_all_locales"]()}
+                  </Button>
+                  <span className="text-muted" aria-hidden>
+                    /
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={shortcut(noneShown)}
+                    aria-pressed={noneShown}
+                    aria-label={m["header.hide_all_hint"]()}
+                    onPress={() => setView({ hidden: others })}
+                  >
+                    {m["header.hide_all_locales"]()}
+                  </Button>
+                </div>
+              );
+            })()}
+          {ordered.map((locale) => {
             const isBase = locale === catalog.baseLocale;
             const shown = isBase || !view.hidden.includes(locale);
             const toggle = (
@@ -297,7 +315,7 @@ export function App() {
             if (!isBase) return toggle;
             return (
               <Tooltip key={locale} delay={600} closeDelay={0}>
-                <Tooltip.Trigger className="inline-flex cursor-help" aria-label={m["header.base_locked"]({ language: languageName(locale) })}>
+                <Tooltip.Trigger className="inline-flex cursor-default" aria-label={m["header.base_locked"]({ language: languageName(locale) })}>
                   {toggle}
                 </Tooltip.Trigger>
                 <Tooltip.Content placement="bottom" className="max-w-64">
@@ -323,7 +341,7 @@ export function App() {
                 const path = scopeSegments.slice(0, i + 1).join(".");
                 return (
                   <Breadcrumbs.Item key={path} id={path}>
-                    <span className="font-mono">{segment}</span>
+                    <span className="font-mono leading-none">{segment}</span>
                   </Breadcrumbs.Item>
                 );
               })}
@@ -405,6 +423,7 @@ export function App() {
               onGroupSort={() => setView({ groupSort: view.groupSort === "asc" ? "desc" : "asc" })}
               groupFilters={view.groups}
               onGroupFilter={setGroupFilter}
+              onMoveLocale={onMoveLocale}
             />
           ) : (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">

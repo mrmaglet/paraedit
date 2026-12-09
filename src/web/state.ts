@@ -16,6 +16,25 @@ export function withGroupFilter(groups: GroupFilters, path: string, column: stri
   return next;
 }
 
+/** The catalog's locales in the chosen column order. */
+export function orderLocales(all: string[], order: string[]): string[] {
+  const rank = (l: string) => {
+    const i = order.indexOf(l);
+    return i === -1 ? order.length + all.indexOf(l) : i;
+  };
+  return [...all].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The full order after moving one locale to just before or after another. */
+export function moveLocale(ordered: string[], locale: string, target: string, after: boolean): string[] {
+  if (locale === target) return ordered;
+  const rest = ordered.filter((l) => l !== locale);
+  const at = rest.indexOf(target);
+  if (at === -1) return ordered;
+  rest.splice(after ? at + 1 : at, 0, locale);
+  return rest;
+}
+
 /** Rows per page; 0 shows them all. */
 export const PAGE_SIZES = [0, 1000, 500, 100, 50, 20] as const;
 
@@ -26,6 +45,8 @@ export type ViewState = {
   filter: Filter;
   /** Locales hidden from the table. */
   hidden: string[];
+  /** Column order chosen by dragging; locales not listed follow in catalog order. */
+  order: string[];
   /** Undefined: key order, grouped by namespace. */
   sort: Sort | undefined;
   /** Rows per page, one of PAGE_SIZES; 0 shows all. */
@@ -43,7 +64,7 @@ export type ViewState = {
   groups: GroupFilters;
 };
 
-const DEFAULT: ViewState = { scope: "", query: "", filter: "all", hidden: [], sort: undefined, size: 0, page: 1, groupSort: "asc", grouped: true, groups: {} };
+const DEFAULT: ViewState = { scope: "", query: "", filter: "all", hidden: [], order: [], sort: undefined, size: 0, page: 1, groupSort: "asc", grouped: true, groups: {} };
 
 function parse(hash: string): ViewState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
@@ -53,6 +74,7 @@ function parse(hash: string): ViewState {
     query: params.get("q") ?? "",
     filter: filter === "missing" || filter === "warnings" ? filter : "all",
     hidden: (params.get("hide") ?? "").split(",").filter(Boolean),
+    order: (params.get("order") ?? "").split(",").filter(Boolean),
     sort: parseSort(params.get("sort")),
     size: PAGE_SIZES.find((n) => String(n) === params.get("size")) ?? 0,
     page: Math.max(1, Math.floor(Number(params.get("page"))) || 1),
@@ -80,6 +102,7 @@ function serialize(state: ViewState): string {
   if (state.query) params.set("q", state.query);
   if (state.filter !== "all") params.set("filter", state.filter);
   if (state.hidden.length) params.set("hide", state.hidden.join(","));
+  if (state.order.length) params.set("order", state.order.join(","));
   if (state.sort) params.set("sort", `${state.sort.column.replace(/^locale:/, "")}:${state.sort.dir}`);
   if (state.size) params.set("size", String(state.size));
   if (state.size && state.page > 1) params.set("page", String(state.page));

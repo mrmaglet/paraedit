@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DOMAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Tooltip } from "@heroui/react";
 import type { Cell, Entry } from "../../shared/types.ts";
@@ -31,8 +31,13 @@ export function Grid(props: {
   /** By path, then by column ("key" or a locale). */
   groupFilters: Record<string, Record<string, string>>;
   onGroupFilter: (path: string, column: string, value: string) => void;
+  /** Moves a language column to just before (or after) another. */
+  onMoveLocale: (locale: string, target: string, after: boolean) => void;
 }) {
-  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter } = props;
+  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, onMoveLocale } = props;
+  // Column drag: the locale being dragged, and where it would land.
+  const [dragged, setDragged] = useState<string>();
+  const [dropAt, setDropAt] = useState<{ locale: string; after: boolean }>();
   // Without group rows the key column shows whole key paths.
   const flat = !rows.some((r) => r.type === "group");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -180,8 +185,44 @@ export function Grid(props: {
               </SortButton>
             </div>
           )}
-          {locales.map((locale) => (
-            <SortHeader key={locale} column={`locale:${locale}`} label={locale} sort={sort} onSort={onSort}>
+          {locales.map((locale, i) => (
+            <SortHeader
+              key={locale}
+              column={`locale:${locale}`}
+              label={locale}
+              sort={sort}
+              onSort={onSort}
+              draggable={locales.length > 1}
+              dragging={dragged === locale}
+              dropSide={dragged && dragged !== locale && dropAt?.locale === locale ? (dropAt.after ? "after" : "before") : undefined}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", locale);
+                setDragged(locale);
+              }}
+              onDragOver={(e) => {
+                if (!dragged) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const box = e.currentTarget.getBoundingClientRect();
+                const after = e.clientX > box.left + box.width / 2;
+                if (dropAt?.locale !== locale || dropAt.after !== after) setDropAt({ locale, after });
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragged && dropAt) onMoveLocale(dragged, dropAt.locale, dropAt.after);
+                setDragged(undefined);
+                setDropAt(undefined);
+              }}
+              onDragEnd={() => {
+                setDragged(undefined);
+                setDropAt(undefined);
+              }}
+              onMove={(step) => {
+                const target = locales[i + step];
+                if (target) onMoveLocale(locale, target, step > 0);
+              }}
+            >
               <Flag locale={locale} className="mr-1.5" />
               <span className="font-mono text-foreground">{locale}</span>
               {locale === baseLocale && <span className="ml-1.5 text-muted">{m["grid.base"]()}</span>}
@@ -425,17 +466,49 @@ function ColumnFilter(props: {
   );
 }
 
-function SortHeader(props: {
-  column: SortColumn;
-  label: string;
-  sort: Sort | undefined;
-  onSort: (column: SortColumn) => void;
-  children: ReactNode;
-}) {
-  const { column, label, sort, onSort, children } = props;
+type DragHandlers = Pick<DOMAttributes<HTMLDivElement>, "onDragStart" | "onDragOver" | "onDrop" | "onDragEnd">;
+
+function SortHeader(
+  props: {
+    column: SortColumn;
+    label: string;
+    sort: Sort | undefined;
+    onSort: (column: SortColumn) => void;
+    children: ReactNode;
+    /** Language columns can be dragged to a new place. */
+    draggable?: boolean;
+    dragging?: boolean;
+    /** Where a dragged column would land, relative to this one. */
+    dropSide?: "before" | "after";
+    /** Alt+← / Alt+→ on the header: the keyboard way to move the column. */
+    onMove?: (step: -1 | 1) => void;
+  } & DragHandlers,
+) {
+  const { column, label, sort, onSort, children, draggable, dragging, dropSide, onMove, onDragStart, onDragOver, onDrop, onDragEnd } = props;
   const dir = sort?.column === column ? sort.dir : undefined;
   return (
-    <div role="columnheader" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} className="min-w-0">
+    <div
+      role="columnheader"
+      aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"}
+      className={`relative min-w-0 ${draggable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging ? "opacity-40" : ""}`}
+      draggable={draggable}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+      onKeyDown={(e) => {
+        if (!onMove || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        e.preventDefault();
+        onMove(e.key === "ArrowLeft" ? -1 : 1);
+      }}
+      title={draggable ? m["grid.drag_column"]() : undefined}
+    >
+      {dropSide && (
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-accent ${dropSide === "before" ? "-left-px" : "-right-px"}`}
+        />
+      )}
       <SortButton label={label} dir={dir} onPress={() => onSort(column)} className="w-full">
         {children}
       </SortButton>

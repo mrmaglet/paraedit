@@ -61,6 +61,7 @@
     "read_only": "Skrivskyddad",
     "variant_count": "Varianter: {count}",
     "variants_read_only": "Meddelanden med varianter (plural/select) redigeras i JSON-filen än så länge.",
+    "drag_column": "Dra för att flytta kolumnen (eller Alt+← / Alt+→)",
     "sort_by": "Sortera på {column}",
     "full_key": "Nyckelsökväg",
     "group_filter_placeholder": "Filtrera…",

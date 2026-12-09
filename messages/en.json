@@ -61,6 +61,7 @@
     "read_only": "Read-only",
     "variant_count": "Variants: {count}",
     "variants_read_only": "Messages with variants (plural/select) are edited in the JSON file for now.",
+    "drag_column": "Drag to move the column (or Alt+← / Alt+→)",
     "sort_by": "Sort by {column}",
     "full_key": "Key path",
     "group_filter_placeholder": "Filter…",

@@ -20,3 +20,14 @@ body {
 .var-token[data-warn] {
   @apply bg-warning-soft text-warning-soft-foreground;
 }
+
+/* Breadcrumb labels mix the sans and mono fonts, whose glyphs sit at different
+   heights in equal line boxes: line them up on the text baseline instead of
+   centring the boxes, and keep only the chevrons centred. */
+.breadcrumbs,
+.breadcrumbs .breadcrumbs__item {
+  align-items: baseline;
+}
+.breadcrumbs .breadcrumbs__separator {
+  align-self: center;
+}
