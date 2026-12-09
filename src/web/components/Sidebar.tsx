@@ -155,6 +155,7 @@ function Row(props: {
           </span>
         </button>
         {node.missing > 0 && <GapBadge node={node} label={label} locales={locales} />}
+        {node.warnings > 0 && <WarningBadge node={node} label={label} locales={locales} />}
         <span className="text-xs text-muted tabular-nums">{node.count}</span>
       </div>
     </li>
@@ -193,6 +194,39 @@ function GapBadge(props: { node: TreeNode; label: string; locales: string[] }) {
           </tbody>
         </table>
         <p className="mt-1 opacity-70">{m["tree.gaps_keys"]({ count: node.missing })}</p>
+      </Tooltip.Content>
+    </Tooltip>
+  );
+}
+
+/** The count of keys with variable warnings, with a tooltip that splits it up per language. */
+function WarningBadge(props: { node: TreeNode; label: string; locales: string[] }) {
+  const { node, label, locales } = props;
+  const rows = locales.flatMap((locale) => (node.mismatches[locale] ? [{ locale, count: node.mismatches[locale] }] : []));
+  return (
+    <Tooltip delay={150} closeDelay={0}>
+      <Tooltip.Trigger
+        aria-label={m["tree.warning_count"]({ count: node.warnings })}
+        className="cursor-help rounded-full bg-warning-soft px-1.5 text-[11px] font-medium text-warning-soft-foreground tabular-nums"
+      >
+        {node.warnings}
+      </Tooltip.Trigger>
+      <Tooltip.Content placement="right" className="max-w-72">
+        <p className="mb-1 font-medium">{m["tree.warnings_heading"]({ path: node.path || label })}</p>
+        <table className="text-xs">
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.locale}>
+                <td className="py-0.5 pr-2">
+                  <Flag locale={row.locale} />
+                </td>
+                <td className="pr-3 font-mono">{row.locale}</td>
+                <td className="tabular-nums">{m["tree.warnings_locale"]({ count: row.count })}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-1 opacity-70">{m["tree.warnings_keys"]({ count: node.warnings })}</p>
       </Tooltip.Content>
     </Tooltip>
   );

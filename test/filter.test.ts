@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTree, compareKeys, entryIssues, filterTree, inScope, matchesQuery, sortEntries } from "../src/shared/filter.ts";
+import { buildTree, compareKeys, compileQuery, entryIssues, filterTree, groupByParent, inScope, matchesQuery, parseQuery, sortEntries } from "../src/shared/filter.ts";
 import type { Entry } from "../src/shared/types.ts";
 
 const cell = (text: string, variables: string[] = []) => ({ text, editable: true, variables });
@@ -15,6 +15,31 @@ const entries: Entry[] = [
 const find = (query: string) => entries.filter((e) => matchesQuery(e, query, ["sv", "en"])).map((e) => e.key);
 
 describe("matchesQuery", () => {
+  test("locale prefix searches one language, shown or not", () => {
+    expect(entries.filter((e) => matchesQuery(e, "en:users", ["sv"], ["sv", "en"])).map((e) => e.key)).toEqual([
+      "exempel.admin.users.title",
+    ]);
+    expect(find("sv:admin")).toEqual(["exempel.administration.x"]);
+  });
+
+  test("! finds missing or empty texts", () => {
+    expect(find("en:!")).toEqual(["exempel.administration.x", "exempel.shop.checkout", "other.exempel.admin"]);
+    expect(find("!")).toEqual(["exempel.administration.x", "exempel.shop.checkout", "other.exempel.admin"]);
+    expect(find("-en:!")).toEqual(["exempel.admin.users.title", "exempel.admin.users.invite"]);
+  });
+
+  test("key: prefix, negation and quoted phrases", () => {
+    expect(find("key:users -invite")).toEqual(["exempel.admin.users.title"]);
+    expect(find('"till kassan"')).toEqual(["exempel.shop.checkout"]);
+    expect(find('sv:"bjud in"')).toEqual(["exempel.admin.users.invite"]);
+  });
+
+  test("an unfinished or unknown prefix does not filter by language", () => {
+    expect(find("sv:")).toHaveLength(entries.length);
+    expect(parseQuery("http://x", ["sv"])).toEqual([{ kind: "text", value: "http://x", negate: false }]);
+    expect(parseQuery("-", ["sv"])).toEqual([{ kind: "text", value: "-", negate: false }]);
+  });
+
   test("dotted term matches whole segments from their start", () => {
     expect(find("exempel.admin")).toEqual([
       "exempel.admin.users.title",
@@ -87,6 +112,18 @@ test("buildTree counts keys and missing per namespace and locale", () => {
   expect(a.children.map((c) => [c.path, c.count, c.missing])).toEqual([["a.b", 3, 2]]);
 });
 
+test("buildTree counts variable mismatches per namespace and locale", () => {
+  const tree = buildTree([
+    { key: "a.b.c", missing: [], empty: [], mismatch: ["en", "fi"] },
+    { key: "a.b.d", missing: [], empty: [], mismatch: ["fi"] },
+    { key: "x.y", missing: [], empty: [] },
+  ]);
+  expect([tree.warnings, tree.mismatches]).toEqual([2, { en: 1, fi: 2 }]);
+  const b = tree.children[0]!.children[0]!;
+  expect([b.path, b.warnings]).toEqual(["a.b", 2]);
+  expect(tree.children[1]!.warnings).toBe(0);
+});
+
 test("filterTree keeps matches with their subtree and opens their ancestors", () => {
   const tree = buildTree(
     ["shop.cart.title", "shop.checkout.pay", "admin.users.title", "admin.cart.x"].map((key) => ({ key, missing: [], empty: [] })),
@@ -114,4 +151,36 @@ test("sortEntries sorts by a locale's text, keeping empty ones last", () => {
   expect(keys({ column: "locale:en", dir: "desc" }).slice(0, 2)).toEqual(["exempel.admin.users.title", "exempel.admin.users.invite"]);
   expect(keys({ column: "locale:sv", dir: "asc" })[0]).toBe("exempel.administration.x");
   expect(keys({ column: "key", dir: "desc" })[0]).toBe("other.exempel.admin");
+});
+
+describe("groupByParent", () => {
+  test("runs of the same parent namespace", () => {
+    expect(groupByParent(entries.map((entry) => ({ entry }))).map((g) => [g.path, g.items.length])).toEqual([
+      ["exempel.admin.users", 2],
+      ["exempel.administration", 1],
+      ["exempel.shop", 1],
+      ["other.exempel", 1],
+    ]);
+  });
+});
+
+describe("column filters", () => {
+  const inColumn = (query: string, column: string) =>
+    entries.filter(compileQuery(query, ["sv", "en"], ["sv", "en"], column)).map((e) => e.key);
+
+  test("plain words search only that column", () => {
+    expect(inColumn("users", "key")).toEqual(["exempel.admin.users.title", "exempel.admin.users.invite"]);
+    expect(inColumn("users", "en")).toEqual(["exempel.admin.users.title"]);
+    expect(inColumn("users", "sv")).toEqual([]);
+  });
+
+  test("! and dotted words in a language column", () => {
+    expect(inColumn("!", "en")).toEqual(["exempel.administration.x", "exempel.shop.checkout", "other.exempel.admin"]);
+    expect(inColumn("-!", "en")).toEqual(["exempel.admin.users.title", "exempel.admin.users.invite"]);
+    expect(inColumn("{email}", "sv")).toEqual(["exempel.admin.users.invite"]);
+  });
+
+  test("prefixed terms keep their meaning", () => {
+    expect(inColumn("sv:kassan", "key")).toEqual(["exempel.shop.checkout"]);
+  });
 });

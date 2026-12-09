@@ -31,11 +31,20 @@
     "gaps_heading": "Missing translations in {path}",
     "gaps_missing": "{count} missing",
     "gaps_empty": "{count} empty",
-    "gaps_keys": "Keys with gaps: {count}"
+    "gaps_keys": "Keys with gaps: {count}",
+    "warning_count": "Variable warnings: {count}",
+    "warnings_heading": "Variable warnings in {path}",
+    "warnings_locale": "{count} with other variables than the base language",
+    "warnings_keys": "Keys with warnings: {count}"
   },
   "toolbar": {
     "open_as_folder": "Open {namespace} as folder",
-    "key_count": "Keys: {shown} / {total}"
+    "key_count": "Keys: {shown} / {total}",
+    "group_by_folder": "Group by folder",
+    "group_filters": "Group filters",
+    "group_filter_in": "in",
+    "remove_group_filter": "Remove the filter on {path}",
+    "clear_group_filters": "Clear group filters"
   },
   "empty": {
     "no_match": "No keys match.",
@@ -53,7 +62,11 @@
     "variant_count": "Variants: {count}",
     "variants_read_only": "Messages with variants (plural/select) are edited in the JSON file for now.",
     "sort_by": "Sort by {column}",
-    "full_key": "Key path"
+    "full_key": "Key path",
+    "group_filter_placeholder": "Filter…",
+    "group_filter_label": "Filter {column} in {path}",
+    "group_column": "Group",
+    "clear_filter": "Clear: {column}"
   },
   "variables": {
     "absent": "Missing {variables}.",
@@ -131,6 +144,18 @@
     "hint_tab": "next language",
     "hint_newline": "new line",
     "hint_cancel": "cancel",
-    "file_count": "Files: {count}"
+    "file_count": "Files: {count}",
+    "hint_filter_group": "filter group"
+  },
+  "syntax_help": {
+    "title": "Search syntax",
+    "path": "Key path: whole segments. End with a dot for keys below it only.",
+    "locale": "Text in one language (shown or hidden).",
+    "gap_locale": "Missing or empty in that language.",
+    "gap": "Missing or empty in any shown language.",
+    "key": "In the key only.",
+    "not": "Exclude what matches.",
+    "phrase": "Several words as one term.",
+    "groups": "Every group row has a filter per column (hover the magnifier). In the key column words search the key; in a language column they search that language, and ! means missing or empty there. Press F in a cell to jump to that column's filter in its group."
   }
 }

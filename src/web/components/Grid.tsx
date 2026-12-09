@@ -2,15 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Tooltip } from "@heroui/react";
 import type { Cell, Entry } from "../../shared/types.ts";
-import { cellIsEmpty, lastSegment, type Issues, type Sort, type SortColumn } from "../../shared/filter.ts";
+import { cellIsEmpty, lastSegment, parentOf, type Issues, type Sort, type SortColumn } from "../../shared/filter.ts";
 import { CellEditor, formatVariables, type EditorExit } from "./CellEditor.tsx";
 import { m } from "../i18n.ts";
 import { MessageText } from "./MessageText.tsx";
-import { Check, Copy, Lock, Warning } from "./icons.tsx";
+import { Check, Copy, Lock, Search, Warning } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
 
 export type GridRow =
-  | { type: "group"; path: string; count: number }
+  | { type: "group"; path: string }
   | { type: "entry"; entry: Entry; issues: Issues };
 
 type Pos = { key: string; locale: string };
@@ -25,8 +25,14 @@ export function Grid(props: {
   /** Undefined: key order, grouped by namespace. */
   sort: Sort | undefined;
   onSort: (column: SortColumn) => void;
+  groupSort: "asc" | "desc";
+  onGroupSort: () => void;
+  /** Filters typed in the group header rows, by namespace path. */
+  /** By path, then by column ("key" or a locale). */
+  groupFilters: Record<string, Record<string, string>>;
+  onGroupFilter: (path: string, column: string, value: string) => void;
 }) {
-  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort } = props;
+  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter } = props;
   // Without group rows the key column shows whole key paths.
   const flat = !rows.some((r) => r.type === "group");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -39,6 +45,14 @@ export function Grid(props: {
     return map;
   }, [rows]);
   const editingIndex = editing ? entryIndex.get(editing.key) : undefined;
+  const groupIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    rows.forEach((row, i) => row.type === "group" && map.set(row.path, i));
+    return map;
+  }, [rows]);
+  // The group filter being typed in; its row is never unmounted, like the cell being edited.
+  const [filtering, setFiltering] = useState<string>();
+  const filteringIndex = filtering !== undefined ? groupIndex.get(filtering) : undefined;
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -52,11 +66,10 @@ export function Grid(props: {
     // Never unmount the row being edited, so a draft survives scrolling.
     rangeExtractor: (range) => {
       const indexes = defaultRangeExtractor(range);
-      if (editingIndex !== undefined && !indexes.includes(editingIndex)) {
-        indexes.push(editingIndex);
-        indexes.sort((a, b) => a - b);
+      for (const keep of [editingIndex, filteringIndex]) {
+        if (keep !== undefined && !indexes.includes(keep)) indexes.push(keep);
       }
-      return indexes;
+      return indexes.sort((a, b) => a - b);
     },
   });
 
@@ -72,6 +85,34 @@ export function Grid(props: {
       });
     },
     [entryIndex, virtualizer],
+  );
+
+  /** Focuses a column's filter in the header of the group a key is in ("f" on a cell). */
+  const focusGroupFilter = useCallback(
+    (key: string, column: string) => {
+      const path = parentOf(key);
+      const index = groupIndex.get(path);
+      if (index === undefined) return;
+      virtualizer.scrollToIndex(index, { align: "auto" });
+      requestAnimationFrame(() => {
+        scrollRef.current
+          ?.querySelector<HTMLInputElement>(`[data-group-filter="${CSS.escape(path)}"][data-column="${CSS.escape(column)}"]`)
+          ?.focus();
+      });
+    },
+    [groupIndex, virtualizer],
+  );
+
+  /** Leaves a group filter: Enter/↓ to the group's first row, Esc back to the last active cell. */
+  const leaveGroupFilter = useCallback(
+    (path: string, column: string, to: "first" | "back") => {
+      const start = groupIndex.get(path);
+      const first = start === undefined ? undefined : rows[start + 1];
+      const locale = locales.includes(column) ? column : active && locales.includes(active.locale) ? active.locale : locales[0]!;
+      if (to === "first" && first?.type === "entry") return focusCell({ key: first.entry.key, locale });
+      if (to === "back" && active && entryIndex.has(active.key)) return focusCell(active);
+    },
+    [groupIndex, rows, active, locales, entryIndex, focusCell],
   );
 
   /** Moves from a cell to its neighbour; skips group rows; returns undefined at the edges. */
@@ -116,9 +157,29 @@ export function Grid(props: {
           className="sticky top-0 z-20 grid border-b border-separator bg-background-secondary/95 text-xs font-medium text-muted backdrop-blur"
           style={gridStyle}
         >
-          <SortHeader column="key" label={m["grid.key_column"]()} sort={sort ?? { column: "key", dir: "asc" }} onSort={onSort}>
-            {flat ? m["grid.full_key"]() : m["grid.key_column"]()}
-          </SortHeader>
+          {flat ? (
+            <SortHeader column="key" label={m["grid.full_key"]()} sort={sort ?? { column: "key", dir: "asc" }} onSort={onSort}>
+              {m["grid.full_key"]()}
+            </SortHeader>
+          ) : (
+            // Grouped, the key column sorts two things: the groups, and the keys inside each group.
+            <div role="columnheader" className="flex min-w-0 items-stretch">
+              <SortButton label={m["grid.group_column"]()} dir={groupSort} onPress={onGroupSort} className="pr-1.5">
+                {m["grid.group_column"]()}
+              </SortButton>
+              <span className="self-center text-muted/50" aria-hidden>
+                /
+              </span>
+              <SortButton
+                label={m["grid.key_column"]()}
+                dir={sort === undefined ? "asc" : sort.column === "key" ? sort.dir : undefined}
+                onPress={() => onSort("key")}
+                className="flex-1 pl-1.5"
+              >
+                {m["grid.key_column"]()}
+              </SortButton>
+            </div>
+          )}
           {locales.map((locale) => (
             <SortHeader key={locale} column={`locale:${locale}`} label={locale} sort={sort} onSort={onSort}>
               <Flag locale={locale} className="mr-1.5" />
@@ -142,7 +203,17 @@ export function Grid(props: {
                   className="absolute inset-x-0 top-0"
                   style={style}
                 >
-                  <GroupHeader path={row.path} count={row.count} scope={scope} onScope={onScope} />
+                  <GroupHeader
+                    path={row.path}
+                    scope={scope}
+                    onScope={onScope}
+                    locales={locales}
+                    gridStyle={gridStyle}
+                    filters={groupFilters[row.path] ?? {}}
+                    onFilter={(column, value) => onGroupFilter(row.path, column, value)}
+                    onFocusChange={(focused) => setFiltering((current) => (focused ? row.path : current === row.path ? undefined : current))}
+                    onLeave={(column, to) => leaveGroupFilter(row.path, column, to)}
+                  />
                 </div>
               );
             }
@@ -199,6 +270,7 @@ export function Grid(props: {
                             const next = neighbour(pos, dir);
                             if (next) focusCell(next);
                           }}
+                          onFilterGroup={() => focusGroupFilter(entry.key, locale)}
                         />
                       )}
                     </div>
@@ -218,34 +290,137 @@ function rowsEntry(rows: GridRow[], index: Map<string, number>, key: string): En
   return row?.type === "entry" ? row.entry : undefined;
 }
 
-function GroupHeader(props: { path: string; count: number; scope: string; onScope: (scope: string) => void }) {
-  const { path, count, scope, onScope } = props;
+function GroupHeader(props: {
+  path: string;
+  scope: string;
+  onScope: (scope: string) => void;
+  locales: string[];
+  gridStyle: CSSProperties;
+  /** By column: "key" or a locale. */
+  filters: Record<string, string>;
+  onFilter: (column: string, value: string) => void;
+  onFocusChange: (focused: boolean) => void;
+  onLeave: (column: string, to: "first" | "back") => void;
+}) {
+  const { path, scope, onScope, locales, gridStyle, filters, onFilter, onFocusChange, onLeave } = props;
   const segments = path ? path.split(".") : [];
+  const name = path || m["grid.root_level"]();
+  const filter = (column: string, label: string, wide: boolean) => (
+    <ColumnFilter
+      path={path}
+      column={column}
+      value={filters[column] ?? ""}
+      label={m["grid.group_filter_label"]({ column: label, path: name })}
+      wide={wide}
+      onChange={(value) => onFilter(column, value)}
+      onFocusChange={onFocusChange}
+      onLeave={(to) => onLeave(column, to)}
+    />
+  );
   return (
-    <div className="flex items-center gap-1 border-b border-separator bg-surface-secondary px-3 py-1.5 text-xs">
-      {segments.length === 0 ? (
-        <span className="text-muted">{m["grid.root_level"]()}</span>
-      ) : (
-        segments.map((segment, i) => {
-          const target = segments.slice(0, i + 1).join(".");
-          return (
-            <span key={target} className="flex items-center gap-1">
-              {i > 0 && <span className="text-muted">.</span>}
-              <button
-                type="button"
-                tabIndex={-1}
-                disabled={target === scope}
-                onClick={() => onScope(target)}
-                className="rounded px-0.5 font-mono font-medium text-foreground enabled:hover:bg-default enabled:hover:text-accent disabled:text-muted"
-                title={m["grid.show_only"]({ path: target })}
-              >
-                {segment}
-              </button>
-            </span>
-          );
-        })
+    <div className="grid border-b border-separator bg-surface-secondary text-xs" style={gridStyle}>
+      <div role="rowheader" className="flex min-w-0 items-center gap-1 py-1 pr-1.5 pl-3">
+        <div className="flex min-w-0 shrink items-center gap-1 overflow-hidden whitespace-nowrap">
+          {segments.length === 0 ? (
+            <span className="text-muted">{m["grid.root_level"]()}</span>
+          ) : (
+            segments.map((segment, i) => {
+              const target = segments.slice(0, i + 1).join(".");
+              return (
+                <span key={target} className="flex items-center gap-1">
+                  {i > 0 && <span className="text-muted">.</span>}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    disabled={target === scope}
+                    onClick={() => onScope(target)}
+                    className="rounded px-0.5 font-mono font-medium text-foreground enabled:hover:bg-default enabled:hover:text-accent disabled:text-muted"
+                    title={m["grid.show_only"]({ path: target })}
+                  >
+                    {segment}
+                  </button>
+                </span>
+              );
+            })
+          )}
+        </div>
+        {/* The key filter follows the group's name directly. */}
+        <div className="ml-1 flex">{filter("key", m["grid.key_column"](), false)}</div>
+      </div>
+      {locales.map((locale) => (
+        <div key={locale} role="gridcell" className="flex min-w-0 items-center gap-2 px-1.5 py-1">
+          {filter(locale, locale, true)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A filter in a group row: a magnifier that opens into a field on hover or
+ * focus, and stays open while it holds a filter.
+ */
+function ColumnFilter(props: {
+  path: string;
+  column: string;
+  value: string;
+  label: string;
+  /** Opens to the cell's width (language columns), not a fixed one. */
+  wide: boolean;
+  onChange: (value: string) => void;
+  onFocusChange: (focused: boolean) => void;
+  onLeave: (to: "first" | "back") => void;
+}) {
+  const { path, column, value, label, wide, onChange, onFocusChange, onLeave } = props;
+  // Spelled out in full so Tailwind finds the classes. The wrapper is as wide
+  // as the field, so the clear button sits inside the field, not at the cell's edge.
+  const open = wide ? "w-56" : "w-40";
+  const opens = wide ? "hover:w-56 focus:w-56" : "hover:w-40 focus:w-40";
+  return (
+    <div className={`relative flex items-center ${wide ? "min-w-0" : "shrink-0"}`}>
+      <Search
+        className={`pointer-events-none absolute left-1.5 size-3.5 ${value ? "text-accent" : "text-muted/70"}`}
+      />
+      <input
+        type="search"
+        data-group-filter={path}
+        data-column={column}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => onFocusChange(true)}
+        onBlur={() => onFocusChange(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            if (value) onChange("");
+            else onLeave("back");
+          } else if (e.key === "Enter" || e.key === "ArrowDown") {
+            e.preventDefault();
+            onLeave("first");
+          }
+        }}
+        placeholder={m["grid.group_filter_placeholder"]()}
+        aria-label={label}
+        title={label}
+        spellCheck={false}
+        autoComplete="off"
+        className={`h-6 max-w-full rounded-md border pl-6 font-mono text-xs outline-none transition-[width,background-color,border-color] duration-150 placeholder:font-sans focus:border-focus focus:bg-background [&::-webkit-search-cancel-button]:hidden ${
+          value
+            ? `${open} border-accent bg-background pr-6`
+            : `w-6 cursor-pointer border-transparent bg-transparent pr-1 placeholder:text-transparent ${opens} hover:border-separator hover:bg-background hover:placeholder:text-muted/60 focus:cursor-text focus:placeholder:text-muted/60`
+        }`}
+      />
+      {value && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => onChange("")}
+          aria-label={m["grid.clear_filter"]({ column: label })}
+          className="absolute right-1 rounded px-1 text-muted hover:text-foreground"
+        >
+          ×
+        </button>
       )}
-      <span className="ml-auto text-muted tabular-nums">{count}</span>
     </div>
   );
 }
@@ -261,18 +436,38 @@ function SortHeader(props: {
   const dir = sort?.column === column ? sort.dir : undefined;
   return (
     <div role="columnheader" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} className="min-w-0">
-      <button
-        type="button"
-        onClick={() => onSort(column)}
-        title={m["grid.sort_by"]({ column: label })}
-        className="group flex w-full items-center px-3 py-2 text-left hover:bg-default/60 hover:text-foreground"
-      >
-        <span className="flex min-w-0 items-center truncate">{children}</span>
-        <span className={`ml-1.5 text-[10px] ${dir ? "text-foreground" : "invisible text-muted group-hover:visible"}`} aria-hidden>
-          {dir === "desc" ? "▼" : "▲"}
-        </span>
-      </button>
+      <SortButton label={label} dir={dir} onPress={() => onSort(column)} className="w-full">
+        {children}
+      </SortButton>
     </div>
+  );
+}
+
+function SortButton(props: { label: string; dir: "asc" | "desc" | undefined; onPress: () => void; className?: string; children: ReactNode }) {
+  const { label, dir, onPress, className = "", children } = props;
+  // After a click the hover hint stays hidden until the pointer leaves, so
+  // clicking through ▲ → ▼ → off shows "off" as no arrow at all.
+  const [clicked, setClicked] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setClicked(true);
+        onPress();
+      }}
+      onMouseLeave={() => setClicked(false)}
+      title={m["grid.sort_by"]({ column: label })}
+      aria-pressed={dir !== undefined}
+      className={`group flex min-w-0 items-center px-3 py-2 text-left hover:bg-default/60 hover:text-foreground ${className}`}
+    >
+      <span className="flex min-w-0 items-center truncate">{children}</span>
+      <span
+        className={`ml-1.5 text-[10px] ${dir ? "text-foreground" : clicked ? "invisible" : "invisible text-muted group-hover:visible"}`}
+        aria-hidden
+      >
+        {dir === "desc" ? "▼" : "▲"}
+      </span>
+    </button>
   );
 }
 
@@ -312,8 +507,9 @@ function CellView(props: {
   onFocus: () => void;
   onEdit: () => void;
   onMove: (dir: EditorExit) => void;
+  onFilterGroup: () => void;
 }) {
-  const { pos, cell, baseVariables, mismatch, tabbable, onFocus, onEdit, onMove } = props;
+  const { pos, cell, baseVariables, mismatch, tabbable, onFocus, onEdit, onMove, onFilterGroup } = props;
 
   const onKeyDown = (e: KeyboardEvent) => {
     const moves: Record<string, EditorExit> = { ArrowDown: "down", ArrowUp: "up", ArrowLeft: "left", ArrowRight: "right" };
@@ -324,6 +520,9 @@ function CellView(props: {
     } else if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
       onEdit();
+    } else if (e.key === "f" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      onFilterGroup();
     }
   };
 

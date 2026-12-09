@@ -31,11 +31,20 @@
     "gaps_heading": "Saknade översättningar i {path}",
     "gaps_missing": "{count} saknas",
     "gaps_empty": "{count} tomma",
-    "gaps_keys": "Nycklar med luckor: {count}"
+    "gaps_keys": "Nycklar med luckor: {count}",
+    "warning_count": "Variabelvarningar: {count}",
+    "warnings_heading": "Variabelvarningar i {path}",
+    "warnings_locale": "{count} med andra variabler än basspråket",
+    "warnings_keys": "Nycklar med varningar: {count}"
   },
   "toolbar": {
     "open_as_folder": "Öppna {namespace} som mapp",
-    "key_count": "Nycklar: {shown} / {total}"
+    "key_count": "Nycklar: {shown} / {total}",
+    "group_by_folder": "Gruppera per mapp",
+    "group_filters": "Gruppfilter",
+    "group_filter_in": "i",
+    "remove_group_filter": "Ta bort filtret på {path}",
+    "clear_group_filters": "Rensa gruppfilter"
   },
   "empty": {
     "no_match": "Inga nycklar matchar.",
@@ -53,7 +62,11 @@
     "variant_count": "Varianter: {count}",
     "variants_read_only": "Meddelanden med varianter (plural/select) redigeras i JSON-filen än så länge.",
     "sort_by": "Sortera på {column}",
-    "full_key": "Nyckelsökväg"
+    "full_key": "Nyckelsökväg",
+    "group_filter_placeholder": "Filtrera…",
+    "group_filter_label": "Filtrera {column} i {path}",
+    "group_column": "Grupp",
+    "clear_filter": "Rensa: {column}"
   },
   "variables": {
     "absent": "Saknar {variables}.",
@@ -131,6 +144,18 @@
     "hint_tab": "nästa språk",
     "hint_newline": "ny rad",
     "hint_cancel": "avbryt",
-    "file_count": "Filer: {count}"
+    "file_count": "Filer: {count}",
+    "hint_filter_group": "filtrera grupp"
+  },
+  "syntax_help": {
+    "title": "Söksyntax",
+    "path": "Nyckelsökväg: hela segment. Avsluta med punkt för bara nycklar under den.",
+    "locale": "Text i ett språk (visat eller dolt).",
+    "gap_locale": "Saknas eller tomt i det språket.",
+    "gap": "Saknas eller tomt i något visat språk.",
+    "key": "Bara i nyckeln.",
+    "not": "Uteslut det som matchar.",
+    "phrase": "Flera ord som en term.",
+    "groups": "Varje grupprad har ett filter per kolumn (hovra över förstoringsglaset). I nyckelkolumnen söker ord i nyckeln, i en språkkolumn i det språket, och ! betyder att texten saknas eller är tom där. Tryck F i en cell för att hoppa till den kolumnens filter i gruppen."
   }
 }

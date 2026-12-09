@@ -60,3 +60,10 @@ export const Globe = (p: SVGProps<SVGSVGElement>) => (
     <path d="M2 12h20" />
   </svg>
 );
+
+export const Search = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </svg>
+);

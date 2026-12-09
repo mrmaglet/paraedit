@@ -2,10 +2,11 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { Breadcrumbs, Button, Kbd, SearchField, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import {
   buildTree,
+  compileQuery,
   entryIssues,
+  groupByParent,
   hasMissing,
   inScope,
-  matchesQuery,
   parentOf,
   sortEntries,
   type Issues,
@@ -13,7 +14,7 @@ import {
 } from "../shared/filter.ts";
 import type { Entry } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
-import { useViewState, type Filter } from "./state.ts";
+import { useViewState, withGroupFilter, type Filter } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { LanguageMenu } from "./components/LanguageMenu.tsx";
@@ -28,12 +29,14 @@ export function App() {
   const [view, setView] = useViewState();
   const searchRef = useRef<HTMLInputElement>(null);
   const query = useDeferredValue(view.query);
+  const groupQueries = useDeferredValue(view.groups);
+  const groupsKey = JSON.stringify(view.groups);
   const [filesOpen, setFilesOpen] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
   // filter (e.g. "Missing"), so a row doesn't vanish right after you fill it in.
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
-  useEffect(() => setPinned(new Set()), [view.scope, view.query, view.filter]);
+  useEffect(() => setPinned(new Set()), [view.scope, view.query, view.filter, groupsKey]);
 
   const locales = useMemo(
     () => (catalog ? catalog.locales.filter((l) => l === catalog.baseLocale || !view.hidden.includes(l)) : []),
@@ -46,47 +49,92 @@ export function App() {
   }, [catalog, locales]);
 
   const tree = useMemo(
-    () => buildTree(analysed.map(({ entry, issues }) => ({ key: entry.key, missing: issues.missing, empty: issues.empty }))),
+    () =>
+      buildTree(
+        analysed.map(({ entry, issues }) => ({
+          key: entry.key,
+          missing: issues.missing,
+          empty: issues.empty,
+          mismatch: issues.mismatch.map((m) => m.locale),
+        })),
+      ),
     [analysed],
   );
 
+  const knownLocales = catalog?.locales;
+  const matchesSearch = useMemo(() => compileQuery(query, locales, knownLocales), [query, locales, knownLocales]);
+  // A group's column filters apply to its own rows (the keys directly in that
+  // namespace), all of them at once.
+  const passesGroups = useMemo(() => {
+    const matchers = new Map(
+      Object.entries(groupQueries).map(([path, columns]) => {
+        const tests = Object.entries(columns)
+          .filter(([, q]) => q.trim())
+          .map(([column, q]) => compileQuery(q, locales, knownLocales, column));
+        return [path, (entry: Entry) => tests.every((test) => test(entry))] as const;
+      }),
+    );
+    return (entry: Entry) => matchers.get(parentOf(entry.key))?.(entry) ?? true;
+  }, [groupQueries, locales, knownLocales]);
+
   const counts = useMemo(() => {
-    const scoped = analysed.filter(({ entry }) => inScope(entry.key, view.scope) && matchesQuery(entry, query, locales));
+    const scoped = analysed.filter(
+      ({ entry }) => inScope(entry.key, view.scope) && matchesSearch(entry) && passesGroups(entry),
+    );
     return {
       all: scoped.length,
       missing: scoped.filter(({ issues }) => hasMissing(issues)).length,
       warnings: scoped.filter(({ issues }) => issues.mismatch.length > 0).length,
     };
-  }, [analysed, view.scope, query, locales]);
+  }, [analysed, view.scope, matchesSearch, passesGroups]);
 
-  const visible = useMemo(
+  // The pipeline: scope → search and filter → group filters → grouping → sort → page.
+  // Before the group filters, to count each group's rows for its header.
+  const matched = useMemo(
     () =>
       analysed.filter(
         ({ entry, issues }) =>
-          inScope(entry.key, view.scope) &&
-          (pinned.has(entry.key) ||
-            (matchesQuery(entry, query, locales) && passesFilter(issues, view.filter))),
+          inScope(entry.key, view.scope) && (pinned.has(entry.key) || (matchesSearch(entry) && passesFilter(issues, view.filter))),
       ),
-    [analysed, view.scope, view.filter, query, locales, pinned],
+    [analysed, view.scope, view.filter, matchesSearch, pinned],
   );
 
   // A sort column that is hidden (or gone) falls back to key order.
   const sort =
     view.sort && (view.sort.column === "key" || locales.includes(view.sort.column.slice("locale:".length))) ? view.sort : undefined;
-  const sorted = useMemo(() => sortEntries(visible, sort), [visible, sort]);
 
-  const pageCount = view.size ? Math.max(1, Math.ceil(sorted.length / view.size)) : 1;
+  const { units, shown } = useMemo(() => {
+    const keep = (item: Item) => pinned.has(item.entry.key) || passesGroups(item.entry);
+    if (!view.grouped) {
+      const items = sortEntries(matched.filter(keep), sort);
+      return { units: items.map((item): Unit => ({ item })), shown: items.length };
+    }
+    // Grouped, the groups have their own order and the sort orders the rows inside each.
+    const groups = groupByParent(matched);
+    if (view.groupSort === "desc") groups.reverse();
+    const units: Unit[] = [];
+    let shown = 0;
+    for (const { path, items } of groups) {
+      const kept = sortEntries(items.filter(keep), sort);
+      const group = { path };
+      shown += kept.length;
+      // A group its own filter empties keeps its header, so the filter can be cleared.
+      if (kept.length === 0) units.push({ group });
+      for (const item of kept) units.push({ item, group });
+    }
+    return { units, shown };
+  }, [matched, passesGroups, pinned, sort, view.grouped, view.groupSort]);
+
+  const pageCount = view.size ? Math.max(1, Math.ceil(units.length / view.size)) : 1;
   const page = Math.min(view.page, pageCount);
-  const paged = useMemo(
-    () => (view.size ? sorted.slice((page - 1) * view.size, page * view.size) : sorted),
-    [sorted, view.size, page],
-  );
+  const rows = useMemo(() => toRows(view.size ? units.slice((page - 1) * view.size, page * view.size) : units), [units, view.size, page]);
 
-  // Sorted by a language's text, namespaces are no longer contiguous: no group rows.
-  const grouped = !sort || sort.column === "key";
-  const rows = useMemo(
-    (): GridRow[] => (grouped ? toRows(paged) : paged.map((item) => ({ type: "entry", ...item }))),
-    [paged, grouped],
+  const setGroupFilter = useCallback(
+    (path: string, column: string, value: string) => setView({ groups: withGroupFilter(view.groups, path, column, value) }),
+    [view.groups, setView],
+  );
+  const groupFilters = Object.entries(view.groups).flatMap(([path, columns]) =>
+    Object.entries(columns).map(([column, value]) => ({ path, column, value })),
   );
 
   const onSort = (column: SortColumn) => {
@@ -175,6 +223,7 @@ export function App() {
             )}
           </SearchField.Group>
         </SearchField>
+        <SyntaxHelp />
 
         <ToggleButtonGroup
           aria-label={m["header.filter_label"]()}
@@ -287,8 +336,49 @@ export function App() {
                 </Kbd>
               </Button>
             )}
-            <span className="ml-auto text-xs text-muted tabular-nums">
-              {m["toolbar.key_count"]({ shown: visible.length, total: catalog.entries.length })}
+            {groupFilters.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={m["toolbar.group_filters"]()}>
+                {groupFilters.map(({ path, column, value }) => (
+                  <span
+                    key={`${path}:${column}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-separator bg-surface-secondary py-0.5 pr-1 pl-2.5 text-xs"
+                  >
+                    <span className="text-muted">{m["toolbar.group_filter_in"]()}</span>
+                    <span className="font-mono">{path || m["grid.root_level"]()}</span>
+                    <span className="text-muted">·</span>
+                    <span className="flex items-center gap-1">
+                      {column === "key" ? m["grid.key_column"]() : <Flag locale={column} />}
+                      {column !== "key" && <span className="font-mono">{column}</span>}:
+                    </span>
+                    <span className="max-w-40 truncate font-mono font-medium">{value}</span>
+                    <button
+                      type="button"
+                      className="rounded-full px-1 text-muted hover:bg-default hover:text-foreground"
+                      aria-label={m["toolbar.remove_group_filter"]({ path: path || m["grid.root_level"]() })}
+                      title={m["toolbar.remove_group_filter"]({ path: path || m["grid.root_level"]() })}
+                      onClick={() => setGroupFilter(path, column, "")}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {groupFilters.length > 1 && (
+                  <Button size="sm" variant="ghost" className="h-6 min-w-0 px-2 text-xs" onPress={() => setView({ groups: {} })}>
+                    {m["toolbar.clear_group_filters"]()}
+                  </Button>
+                )}
+              </div>
+            )}
+            <ToggleButton
+              size="sm"
+              className="ml-auto h-7 text-xs"
+              isSelected={view.grouped}
+              onChange={(grouped) => setView({ grouped })}
+            >
+              {m["toolbar.group_by_folder"]()}
+            </ToggleButton>
+            <span className="text-xs text-muted tabular-nums">
+              {m["toolbar.key_count"]({ shown, total: catalog.entries.length })}
             </span>
           </div>
 
@@ -311,21 +401,25 @@ export function App() {
               onSave={onSave}
               sort={sort}
               onSort={onSort}
+              groupSort={view.groupSort}
+              onGroupSort={() => setView({ groupSort: view.groupSort === "asc" ? "desc" : "asc" })}
+              groupFilters={view.groups}
+              onGroupFilter={setGroupFilter}
             />
           ) : (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">
               <div>
                 <p className="mb-3">{m["empty.no_match"]()}</p>
-                <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all" })}>
+                <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {} })}>
                   {m["empty.clear"]()}
                 </Button>
               </div>
             </div>
           )}
 
-          {sorted.length > 0 && (
+          {units.length > 0 && (
             <Pager
-              total={sorted.length}
+              total={units.length}
               size={view.size}
               page={page}
               pageCount={pageCount}
@@ -363,7 +457,11 @@ export function App() {
           <Kbd>
             <Kbd.Content>Esc</Kbd.Content>
           </Kbd>{" "}
-          {m["footer.hint_cancel"]()}
+          {m["footer.hint_cancel"]()} ·{" "}
+          <Kbd>
+            <Kbd.Content>F</Kbd.Content>
+          </Kbd>{" "}
+          {m["footer.hint_filter_group"]()}
         </span>
         <button
           type="button"
@@ -386,18 +484,59 @@ function passesFilter(issues: Issues, filter: Filter): boolean {
   return true;
 }
 
-/** Interleaves a group header whenever the parent namespace changes. */
-function toRows(items: { entry: Entry; issues: Issues }[]): GridRow[] {
+type Item = { entry: Entry; issues: Issues };
+type GroupInfo = { path: string };
+/** A row of the table before headers are added: a key, or the header of a group with no rows left. */
+type Unit = { item: Item; group?: GroupInfo } | { item?: undefined; group: GroupInfo };
+
+/** Puts a group header before each group's first row on the page. */
+function toRows(units: Unit[]): GridRow[] {
   const rows: GridRow[] = [];
-  let currentGroup: { type: "group"; path: string; count: number } | undefined;
-  for (const item of items) {
-    const parent = parentOf(item.entry.key);
-    if (!currentGroup || currentGroup.path !== parent) {
-      currentGroup = { type: "group", path: parent, count: 0 };
-      rows.push(currentGroup);
+  let current: GroupInfo | undefined;
+  for (const { item, group } of units) {
+    if (group && group !== current) {
+      current = group;
+      rows.push({ type: "group", ...group });
     }
-    currentGroup.count++;
-    rows.push({ type: "entry", ...item });
+    if (item) rows.push({ type: "entry", ...item });
   }
   return rows;
+}
+
+const SYNTAX: [string, () => string][] = [
+  ["settings.account", () => m["syntax_help.path"]()],
+  ["sv:text", () => m["syntax_help.locale"]()],
+  ["sv:!", () => m["syntax_help.gap_locale"]()],
+  ["!", () => m["syntax_help.gap"]()],
+  ["key:text", () => m["syntax_help.key"]()],
+  ["-word", () => m["syntax_help.not"]()],
+  ['"two words"', () => m["syntax_help.phrase"]()],
+];
+
+/** Explains the query syntax, shared by the search field and the group filters. */
+function SyntaxHelp() {
+  return (
+    <Tooltip delay={200} closeDelay={0}>
+      <Tooltip.Trigger
+        className="-ml-1.5 inline-flex size-6 cursor-help items-center justify-center rounded-full border border-separator text-xs text-muted hover:text-foreground"
+        aria-label={m["syntax_help.title"]()}
+      >
+        ?
+      </Tooltip.Trigger>
+      <Tooltip.Content placement="bottom" className="max-w-sm">
+        <p className="mb-1.5 font-medium">{m["syntax_help.title"]()}</p>
+        <table className="text-xs">
+          <tbody>
+            {SYNTAX.map(([example, text]) => (
+              <tr key={example}>
+                <td className="pr-3 align-top font-mono whitespace-nowrap">{example}</td>
+                <td className="pb-0.5">{text()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="mt-1.5 text-xs opacity-80">{m["syntax_help.groups"]()}</p>
+      </Tooltip.Content>
+    </Tooltip>
+  );
 }
