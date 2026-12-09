@@ -11,7 +11,12 @@
     "filter_missing": "Saknas {count}",
     "filter_warnings": "Varningar {count}",
     "visible_locales": "Språk som visas",
-    "files": "Filer"
+    "files": "Filer",
+    "base_locked": "{language} är standardspråket (huvudspråket) och är alltid på.",
+    "show_all_locales": "Alla",
+    "hide_all_locales": "Inga",
+    "show_all_hint": "Visa alla språk",
+    "hide_all_hint": "Dölj alla språk utom basspråket"
   },
   "tree": {
     "label": "Nyckelträd",

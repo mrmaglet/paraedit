@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Breadcrumbs, Button, Kbd, SearchField, Spinner, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Breadcrumbs, Button, Kbd, SearchField, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import {
   buildTree,
   entryIssues,
@@ -21,7 +21,7 @@ import { FilesDialog } from "./components/FilesDialog.tsx";
 import { Flag } from "./components/Flag.tsx";
 import { Pager } from "./components/Pager.tsx";
 import { Folder } from "./components/icons.tsx";
-import { describe, getLocale, m } from "./i18n.ts";
+import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
   const { catalog, error, connection, lastExternalReload, save } = useCatalog();
@@ -197,10 +197,37 @@ export function App() {
             <Folder className="size-3.5" />
             {m["header.files"]()}
           </Button>
+          {catalog.locales.length > 1 && (
+            <div className="flex items-center text-xs" role="group" aria-label={m["header.visible_locales"]()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 min-w-0 px-2 text-xs"
+                isDisabled={view.hidden.length === 0}
+                aria-label={m["header.show_all_hint"]()}
+                onPress={() => setView({ hidden: [] })}
+              >
+                {m["header.show_all_locales"]()}
+              </Button>
+              <span className="text-muted" aria-hidden>
+                /
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 min-w-0 px-2 text-xs"
+                isDisabled={catalog.locales.every((l) => l === catalog.baseLocale || view.hidden.includes(l))}
+                aria-label={m["header.hide_all_hint"]()}
+                onPress={() => setView({ hidden: catalog.locales.filter((l) => l !== catalog.baseLocale) })}
+              >
+                {m["header.hide_all_locales"]()}
+              </Button>
+            </div>
+          )}
           {catalog.locales.map((locale) => {
             const isBase = locale === catalog.baseLocale;
             const shown = isBase || !view.hidden.includes(locale);
-            return (
+            const toggle = (
               <ToggleButton
                 key={locale}
                 size="sm"
@@ -211,11 +238,23 @@ export function App() {
                     hidden: selected ? view.hidden.filter((l) => l !== locale) : [...view.hidden, locale],
                   })
                 }
-                className="gap-1.5 font-mono"
+                className="group gap-1.5 font-mono"
               >
-                <Flag locale={locale} />
+                {/* The flag dims with the label: for the base language and for hidden ones. */}
+                <Flag locale={locale} className={isBase || !shown ? "opacity-50" : undefined} />
                 {locale}
               </ToggleButton>
+            );
+            if (!isBase) return toggle;
+            return (
+              <Tooltip key={locale} delay={600} closeDelay={0}>
+                <Tooltip.Trigger className="inline-flex cursor-help" aria-label={m["header.base_locked"]({ language: languageName(locale) })}>
+                  {toggle}
+                </Tooltip.Trigger>
+                <Tooltip.Content placement="bottom" className="max-w-64">
+                  {m["header.base_locked"]({ language: languageName(locale) })}
+                </Tooltip.Content>
+              </Tooltip>
             );
           })}
         </div>

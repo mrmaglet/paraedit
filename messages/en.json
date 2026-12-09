@@ -11,7 +11,12 @@
     "filter_missing": "Missing {count}",
     "filter_warnings": "Warnings {count}",
     "visible_locales": "Visible languages",
-    "files": "Files"
+    "files": "Files",
+    "base_locked": "{language} is the default (main) language and is always on.",
+    "show_all_locales": "All",
+    "hide_all_locales": "None",
+    "show_all_hint": "Show all languages",
+    "hide_all_hint": "Hide all languages except the base language"
   },
   "tree": {
     "label": "Key tree",

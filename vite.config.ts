@@ -17,6 +17,10 @@ export default defineConfig({
       outdir: here("./src/web/paraglide"),
       // A language picked in the menu wins, then the browser's language, then English.
       strategy: ["localStorage", "preferredLanguage", "baseLocale"],
+      // The same files for dev and build. By default `vite build` writes a
+      // facade over virtual modules into outdir, which breaks a dev server
+      // running at the same time ("Failed to resolve virtual:paraglide/…").
+      outputStructure: "locale-modules",
     }),
   ],
   build: {
