@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ProjectStore } from "./server/project.ts";
 import { startServer } from "./server/http.ts";
+import { SKIP_DIRS } from "./server/setup.ts";
 
 const HELP = `paraedit – edit Paraglide JS translations in a table in your browser
 
@@ -20,7 +21,6 @@ Options:
   -v, --version         Show the version.
 `;
 
-const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", ".svelte-kit", ".next", ".output", "coverage"]);
 
 async function main(): Promise<void> {
   const { values } = parseArgs({

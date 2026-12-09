@@ -7,7 +7,9 @@ import {
   inScope,
   matchesQuery,
   parentOf,
+  sortEntries,
   type Issues,
+  type SortColumn,
 } from "../shared/filter.ts";
 import type { Entry } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
@@ -15,6 +17,10 @@ import { useViewState, type Filter } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { LanguageMenu } from "./components/LanguageMenu.tsx";
+import { FilesDialog } from "./components/FilesDialog.tsx";
+import { Flag } from "./components/Flag.tsx";
+import { Pager } from "./components/Pager.tsx";
+import { Folder } from "./components/icons.tsx";
 import { describe, getLocale, m } from "./i18n.ts";
 
 export function App() {
@@ -22,6 +28,7 @@ export function App() {
   const [view, setView] = useViewState();
   const searchRef = useRef<HTMLInputElement>(null);
   const query = useDeferredValue(view.query);
+  const [filesOpen, setFilesOpen] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
   // filter (e.g. "Missing"), so a row doesn't vanish right after you fill it in.
@@ -39,7 +46,7 @@ export function App() {
   }, [catalog, locales]);
 
   const tree = useMemo(
-    () => buildTree(analysed.map(({ entry, issues }) => ({ key: entry.key, missing: hasMissing(issues) }))),
+    () => buildTree(analysed.map(({ entry, issues }) => ({ key: entry.key, missing: issues.missing, empty: issues.empty }))),
     [analysed],
   );
 
@@ -63,7 +70,31 @@ export function App() {
     [analysed, view.scope, view.filter, query, locales, pinned],
   );
 
-  const rows = useMemo(() => toRows(visible), [visible]);
+  // A sort column that is hidden (or gone) falls back to key order.
+  const sort =
+    view.sort && (view.sort.column === "key" || locales.includes(view.sort.column.slice("locale:".length))) ? view.sort : undefined;
+  const sorted = useMemo(() => sortEntries(visible, sort), [visible, sort]);
+
+  const pageCount = view.size ? Math.max(1, Math.ceil(sorted.length / view.size)) : 1;
+  const page = Math.min(view.page, pageCount);
+  const paged = useMemo(
+    () => (view.size ? sorted.slice((page - 1) * view.size, page * view.size) : sorted),
+    [sorted, view.size, page],
+  );
+
+  // Sorted by a language's text, namespaces are no longer contiguous: no group rows.
+  const grouped = !sort || sort.column === "key";
+  const rows = useMemo(
+    (): GridRow[] => (grouped ? toRows(paged) : paged.map((item) => ({ type: "entry", ...item }))),
+    [paged, grouped],
+  );
+
+  const onSort = (column: SortColumn) => {
+    const current = sort ?? { column: "key", dir: "asc" };
+    if (current.column !== column) return setView({ sort: { column, dir: "asc" } });
+    if (current.dir === "asc") return setView({ sort: { column, dir: "desc" } });
+    setView({ sort: undefined }); // third click: back to key order
+  };
 
   // A search that names a namespace exactly ("exempel.admin") can be opened as a folder.
   const namespaces = useMemo(() => {
@@ -162,6 +193,10 @@ export function App() {
         </ToggleButtonGroup>
 
         <div className="ml-auto flex items-center gap-1.5" aria-label={m["header.visible_locales"]()}>
+          <Button size="sm" variant="ghost" onPress={() => setFilesOpen(true)} className="mr-1">
+            <Folder className="size-3.5" />
+            {m["header.files"]()}
+          </Button>
           {catalog.locales.map((locale) => {
             const isBase = locale === catalog.baseLocale;
             const shown = isBase || !view.hidden.includes(locale);
@@ -176,8 +211,9 @@ export function App() {
                     hidden: selected ? view.hidden.filter((l) => l !== locale) : [...view.hidden, locale],
                   })
                 }
-                className="font-mono"
+                className="gap-1.5 font-mono"
               >
+                <Flag locale={locale} />
                 {locale}
               </ToggleButton>
             );
@@ -187,7 +223,7 @@ export function App() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-64 shrink-0 border-r border-separator bg-background-secondary md:block">
-          <Sidebar tree={tree} scope={view.scope} onScope={(scope) => setView({ scope })} />
+          <Sidebar tree={tree} scope={view.scope} locales={locales} onScope={(scope) => setView({ scope })} />
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
@@ -227,12 +263,15 @@ export function App() {
 
           {rows.length > 0 ? (
             <Grid
+              key={page}
               rows={rows}
               locales={locales}
               baseLocale={catalog.baseLocale}
               scope={view.scope}
               onScope={(scope) => setView({ scope })}
               onSave={onSave}
+              sort={sort}
+              onSort={onSort}
             />
           ) : (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">
@@ -243,6 +282,17 @@ export function App() {
                 </Button>
               </div>
             </div>
+          )}
+
+          {sorted.length > 0 && (
+            <Pager
+              total={sorted.length}
+              size={view.size}
+              page={page}
+              pageCount={pageCount}
+              onSize={(size) => setView({ size })}
+              onPage={(next) => setView({ page: next })}
+            />
           )}
         </main>
       </div>
@@ -276,11 +326,17 @@ export function App() {
           </Kbd>{" "}
           {m["footer.hint_cancel"]()}
         </span>
-        <span className="font-mono" title={catalog.files.join("\n")}>
+        <button
+          type="button"
+          className="rounded px-1 font-mono hover:bg-default hover:text-foreground"
+          title={catalog.files.join("\n")}
+          onClick={() => setFilesOpen(true)}
+        >
           {m["footer.file_count"]({ count: catalog.files.length })}
-        </span>
+        </button>
         <LanguageMenu />
       </footer>
+      <FilesDialog isOpen={filesOpen} onOpenChange={setFilesOpen} />
     </div>
   );
 }

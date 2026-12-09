@@ -115,32 +115,99 @@ export type TreeNode = {
   count: number;
   /** Number of keys at or below this node with missing/empty translations. */
   missing: number;
+  /** Per locale: keys at or below this node with no message, and with an empty one. */
+  gaps: Record<string, { missing: number; empty: number }>;
 };
 
 /** Builds the namespace tree. Leaf keys are not nodes; only namespaces with keys below them are. */
-export function buildTree(entries: { key: string; missing: boolean }[]): TreeNode {
-  const root: TreeNode = { name: "", path: "", children: [], count: 0, missing: 0 };
-  for (const { key, missing } of entries) {
-    root.count++;
-    if (missing) root.missing++;
+export function buildTree(entries: { key: string; missing: string[]; empty: string[] }[]): TreeNode {
+  const node = (name: string, path: string): TreeNode => ({ name, path, children: [], count: 0, missing: 0, gaps: {} });
+  const root = node("", "");
+  const count = (target: TreeNode, missing: string[], empty: string[]) => {
+    target.count++;
+    if (missing.length || empty.length) target.missing++;
+    for (const locale of missing) (target.gaps[locale] ??= { missing: 0, empty: 0 }).missing++;
+    for (const locale of empty) (target.gaps[locale] ??= { missing: 0, empty: 0 }).empty++;
+  };
+  const index = new Map<string, TreeNode>();
+  for (const { key, missing, empty } of entries) {
+    count(root, missing, empty);
     const segments = key.split(".").slice(0, -1);
-    let node = root;
+    let current = root;
     for (const segment of segments) {
-      const path = node.path ? `${node.path}.${segment}` : segment;
-      let child = node.children.find((c) => c.name === segment);
+      const path = current.path ? `${current.path}.${segment}` : segment;
+      let child = index.get(path);
       if (!child) {
-        child = { name: segment, path, children: [], count: 0, missing: 0 };
-        node.children.push(child);
+        child = node(segment, path);
+        index.set(path, child);
+        current.children.push(child);
       }
-      child.count++;
-      if (missing) child.missing++;
-      node = child;
+      count(child, missing, empty);
+      current = child;
     }
   }
-  const sort = (node: TreeNode) => {
-    node.children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    node.children.forEach(sort);
+  const sort = (n: TreeNode) => {
+    n.children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    n.children.forEach(sort);
   };
   sort(root);
   return root;
+}
+
+/**
+ * Keeps the namespaces whose name contains `text` (case-insensitive), with
+ * their whole subtree, and the ancestors that lead to them. `expand` lists
+ * the ancestors, which should be shown open.
+ */
+export function filterTree(tree: TreeNode, text: string): { tree: TreeNode; expand: Set<string> } {
+  const needle = text.trim().toLowerCase();
+  const expand = new Set<string>();
+  if (!needle) return { tree, expand };
+  const visit = (node: TreeNode): TreeNode | undefined => {
+    if (node.path && node.name.toLowerCase().includes(needle)) return node;
+    const children = node.children.map(visit).filter((c): c is TreeNode => c !== undefined);
+    if (children.length === 0) return undefined;
+    if (node.path) expand.add(node.path);
+    return { ...node, children };
+  };
+  return { tree: visit(tree) ?? { ...tree, children: [] }, expand };
+}
+
+export type SortColumn = "key" | `locale:${string}`;
+export type Sort = { column: SortColumn; dir: "asc" | "desc" };
+
+/**
+ * Sorts by key (namespace order, as in the files) or by one locale's text.
+ * Rows without text for that locale come last in both directions.
+ */
+export function sortEntries<T extends { entry: Entry }>(items: T[], sort: Sort | undefined): T[] {
+  if (!sort) return items;
+  const sign = sort.dir === "asc" ? 1 : -1;
+  if (sort.column === "key") return sort.dir === "asc" ? items : [...items].sort((a, b) => -compareKeys(a.entry.key, b.entry.key));
+  const locale = sort.column.slice("locale:".length);
+  const collator = new Intl.Collator(safeLocale(locale), { sensitivity: "base", numeric: true });
+  const text = (entry: Entry) => {
+    const cell = entry.cells[locale];
+    if (!cell) return undefined;
+    const value = cell.variants ? (cell.variants[0]?.text ?? "") : cell.text;
+    return value.trim() === "" ? undefined : value;
+  };
+  return items
+    .map((item) => ({ item, text: text(item.entry) }))
+    .sort((a, b) => {
+      if (a.text === undefined || b.text === undefined) {
+        if (a.text === b.text) return compareKeys(a.item.entry.key, b.item.entry.key);
+        return a.text === undefined ? 1 : -1;
+      }
+      return sign * collator.compare(a.text, b.text) || compareKeys(a.item.entry.key, b.item.entry.key);
+    })
+    .map(({ item }) => item);
+}
+
+function safeLocale(locale: string): string | undefined {
+  try {
+    return Intl.getCanonicalLocales(locale)[0];
+  } catch {
+    return undefined;
+  }
 }

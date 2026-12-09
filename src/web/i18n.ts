@@ -45,6 +45,24 @@ export function describe(problem: Problem): string {
       return m["syntax.unopened"]({ ...braces, escaped: "\\}" });
     case "invalid_variable":
       return m["syntax.invalid_variable"]({ text: p["text"] ?? "", escaped: "\\{" });
+    case "invalid_pattern":
+      return m["errors.invalid_pattern"]({ placeholder: "{locale}" });
+    case "duplicate_pattern":
+      return m["errors.duplicate_pattern"]();
+    case "last_pattern":
+      return m["errors.last_pattern"]();
+    case "unknown_pattern":
+      return m["errors.unknown_pattern"]({ pattern: p["pattern"] ?? "" });
+    case "invalid_locale":
+      return m["errors.invalid_locale"]({ locale: p["locale"] ?? "" });
+    case "duplicate_locale":
+      return m["errors.duplicate_locale"]({ locale: p["locale"] ?? "" });
+    case "base_locale":
+      return m["errors.base_locale"]();
+    case "file_exists":
+      return m["errors.file_exists"]();
+    case "setup":
+      return m["errors.setup"]({ status: p["status"] ?? "" });
     default:
       return problem.message;
   }

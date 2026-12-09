@@ -10,7 +10,8 @@
     "filter_all": "All {count}",
     "filter_missing": "Missing {count}",
     "filter_warnings": "Warnings {count}",
-    "visible_locales": "Visible languages"
+    "visible_locales": "Visible languages",
+    "files": "Files"
   },
   "tree": {
     "label": "Key tree",
@@ -18,7 +19,14 @@
     "all_keys": "All keys",
     "expand": "Expand",
     "collapse": "Collapse",
-    "missing_count": "Missing translations: {count}"
+    "missing_count": "Missing translations: {count}",
+    "filter_label": "Filter folders",
+    "filter_placeholder": "Filter folders…",
+    "no_folders": "No folders match.",
+    "gaps_heading": "Missing translations in {path}",
+    "gaps_missing": "{count} missing",
+    "gaps_empty": "{count} empty",
+    "gaps_keys": "Keys with gaps: {count}"
   },
   "toolbar": {
     "open_as_folder": "Open {namespace} as folder",
@@ -38,7 +46,9 @@
     "empty": "Empty",
     "read_only": "Read-only",
     "variant_count": "Variants: {count}",
-    "variants_read_only": "Messages with variants (plural/select) are edited in the JSON file for now."
+    "variants_read_only": "Messages with variants (plural/select) are edited in the JSON file for now.",
+    "sort_by": "Sort by {column}",
+    "full_key": "Key path"
   },
   "variables": {
     "absent": "Missing {variables}.",
@@ -49,6 +59,44 @@
     "unopened": "A {close} has no matching {open}. Write {escaped} for a literal brace.",
     "invalid_variable": "{text} is not a valid variable name. Write {escaped} for a literal brace."
   },
+  "pages": {
+    "size_label": "Rows per page",
+    "all": "All",
+    "range": "{from}–{to} of {total}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "page": "Page {page}"
+  },
+  "files": {
+    "title": "Message files",
+    "intro": "paraedit edits the JSON files that {settings} points to. Each language has its own file.",
+    "naming_heading": "How the files must be named",
+    "naming_text": "A path pattern says where the files are. {placeholder} is replaced by each language code, so {example} means {example_sv}, {example_en} and so on.",
+    "naming_rules": "The file name (or a folder in the path) must be the language code exactly as in the language list, e.g. sv, en, en-US or pt-BR. The pattern must contain {placeholder} once and end in .json. Paths are relative to {root}.",
+    "linked_heading": "Linked files",
+    "keys": "Keys: {count}",
+    "invalid_json": "Not valid JSON",
+    "not_created": "Not created yet",
+    "create": "Create",
+    "unlink": "Unlink",
+    "unlink_hint": "Stop using these files. They stay on disk.",
+    "several_note": "Each pattern is read and saved on its own, so a key is saved back to the file it came from. Paraglide merges them all when it compiles, so a key should only be in one place.",
+    "add_heading": "Link more files",
+    "pattern_label": "Path pattern",
+    "link": "Link",
+    "preview": "Will read",
+    "suggestions_heading": "Suggestions from the project",
+    "suggestions_none": "No other message files found in the project.",
+    "found": "Found: {locales}",
+    "languages_heading": "Languages",
+    "locale_label": "Language code",
+    "locale_placeholder": "e.g. de, fr, pt-BR",
+    "add_locale": "Add language",
+    "add_locale_hint": "Adds the language to the project and creates an empty file for it in every linked location.",
+    "remove_locale": "Remove {language}",
+    "remove_locale_hint": "Removes the language from the project. Its files stay on disk.",
+    "close": "Close"
+  },
   "errors": {
     "load_catalog": "Could not load the translations ({status}).",
     "unknown_locale": "Unknown language: {locale}",
@@ -58,7 +106,16 @@
     "forbidden": "Only local requests are allowed.",
     "reload_failed": "Could not reload the project: {detail}",
     "crashed": "Something went wrong and the view could not be shown.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "invalid_pattern": "A path pattern needs {placeholder} once and must end in .json.",
+    "duplicate_pattern": "Those files are already linked.",
+    "last_pattern": "The project needs at least one linked location.",
+    "unknown_pattern": "That pattern isn't linked: {pattern}",
+    "invalid_locale": "Not a language code: {locale}",
+    "duplicate_locale": "The project already has {locale}.",
+    "base_locale": "The base language can't be removed.",
+    "file_exists": "The file already exists.",
+    "setup": "Could not load the file settings ({status})."
   },
   "footer": {
     "live": "Watching files",

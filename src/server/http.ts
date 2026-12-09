@@ -4,6 +4,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { ProjectStore, UserError } from "./project.ts";
 import { watchFiles } from "./watch.ts";
+import { applySetup, parseSetupAction, readSetup } from "./setup.ts";
 import { TextSyntaxError } from "../shared/text.ts";
 import type { ErrorResponse, SaveRequest } from "../shared/types.ts";
 
@@ -90,6 +91,20 @@ export async function startServer(options: {
       const result = await store.save({ key: body.key, locale: body.locale, text: body.text });
       sendJson(res, 200, result);
       broadcast("saved", { revision: result.revision, key: body.key, locale: body.locale });
+      return;
+    }
+
+    if (url.pathname === "/api/setup" && req.method === "GET") {
+      sendJson(res, 200, readSetup(store.projectPath));
+      return;
+    }
+
+    if (url.pathname === "/api/setup" && req.method === "POST") {
+      const action = parseSetupAction(await readJson(req));
+      await store.change(() => applySetup(store.projectPath, action));
+      rewatch(); // locales or pathPatterns may have changed
+      sendJson(res, 200, { setup: readSetup(store.projectPath), revision: store.catalog.revision });
+      broadcast("saved", { revision: store.catalog.revision });
       return;
     }
 

@@ -53,6 +53,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6",
+    "flag-icons": "^7.7.0",
     "prettier": "^3.10.2",
     "react": "^19",
     "react-aria": "^3.54.0",

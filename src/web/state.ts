@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import type { Sort } from "../shared/filter.ts";
 
 export type Filter = "all" | "missing" | "warnings";
+
+/** Rows per page; 0 shows them all. */
+export const PAGE_SIZES = [0, 1000, 500, 100, 50, 20] as const;
 
 export type ViewState = {
   /** Namespace shown, e.g. "exempel.admin"; "" for all keys. */
@@ -9,9 +13,15 @@ export type ViewState = {
   filter: Filter;
   /** Locales hidden from the table. */
   hidden: string[];
+  /** Undefined: key order, grouped by namespace. */
+  sort: Sort | undefined;
+  /** Rows per page, one of PAGE_SIZES; 0 shows all. */
+  size: number;
+  /** 1-based. */
+  page: number;
 };
 
-const DEFAULT: ViewState = { scope: "", query: "", filter: "all", hidden: [] };
+const DEFAULT: ViewState = { scope: "", query: "", filter: "all", hidden: [], sort: undefined, size: 0, page: 1 };
 
 function parse(hash: string): ViewState {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
@@ -21,7 +31,18 @@ function parse(hash: string): ViewState {
     query: params.get("q") ?? "",
     filter: filter === "missing" || filter === "warnings" ? filter : "all",
     hidden: (params.get("hide") ?? "").split(",").filter(Boolean),
+    sort: parseSort(params.get("sort")),
+    size: PAGE_SIZES.find((n) => String(n) === params.get("size")) ?? 0,
+    page: Math.max(1, Math.floor(Number(params.get("page"))) || 1),
   };
+}
+
+/** "key:desc", "en:asc" (a locale column) */
+function parseSort(value: string | null): Sort | undefined {
+  const match = /^(.+):(asc|desc)$/.exec(value ?? "");
+  if (!match) return undefined;
+  const [, column, dir] = match as unknown as [string, string, "asc" | "desc"];
+  return { column: column === "key" ? "key" : `locale:${column}`, dir };
 }
 
 function serialize(state: ViewState): string {
@@ -30,6 +51,9 @@ function serialize(state: ViewState): string {
   if (state.query) params.set("q", state.query);
   if (state.filter !== "all") params.set("filter", state.filter);
   if (state.hidden.length) params.set("hide", state.hidden.join(","));
+  if (state.sort) params.set("sort", `${state.sort.column.replace(/^locale:/, "")}:${state.sort.dir}`);
+  if (state.size) params.set("size", String(state.size));
+  if (state.size && state.page > 1) params.set("page", String(state.page));
   const s = params.toString();
   return s ? `#${s}` : "";
 }
@@ -47,6 +71,11 @@ export function useViewState(): [ViewState, (patch: Partial<ViewState>) => void]
   const update = useCallback((patch: Partial<ViewState>) => {
     setState((current) => {
       const next = { ...current, ...patch };
+      // A different selection of rows starts on its first page.
+      const reshaped = (["scope", "query", "filter", "sort", "size"] as const).some(
+        (k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(current[k]),
+      );
+      if (reshaped && !("page" in patch)) next.page = 1;
       const hash = serialize(next);
       // Scope changes are navigation (back button works); typing is not.
       const method = patch.scope !== undefined && patch.scope !== current.scope ? "pushState" : "replaceState";

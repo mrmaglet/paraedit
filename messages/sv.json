@@ -10,7 +10,8 @@
     "filter_all": "Alla {count}",
     "filter_missing": "Saknas {count}",
     "filter_warnings": "Varningar {count}",
-    "visible_locales": "Språk som visas"
+    "visible_locales": "Språk som visas",
+    "files": "Filer"
   },
   "tree": {
     "label": "Nyckelträd",
@@ -18,7 +19,14 @@
     "all_keys": "Alla nycklar",
     "expand": "Fäll ut",
     "collapse": "Fäll ihop",
-    "missing_count": "Saknade översättningar: {count}"
+    "missing_count": "Saknade översättningar: {count}",
+    "filter_label": "Filtrera mappar",
+    "filter_placeholder": "Filtrera mappar…",
+    "no_folders": "Inga mappar matchar.",
+    "gaps_heading": "Saknade översättningar i {path}",
+    "gaps_missing": "{count} saknas",
+    "gaps_empty": "{count} tomma",
+    "gaps_keys": "Nycklar med luckor: {count}"
   },
   "toolbar": {
     "open_as_folder": "Öppna {namespace} som mapp",
@@ -38,7 +46,9 @@
     "empty": "Tom",
     "read_only": "Skrivskyddad",
     "variant_count": "Varianter: {count}",
-    "variants_read_only": "Meddelanden med varianter (plural/select) redigeras i JSON-filen än så länge."
+    "variants_read_only": "Meddelanden med varianter (plural/select) redigeras i JSON-filen än så länge.",
+    "sort_by": "Sortera på {column}",
+    "full_key": "Nyckelsökväg"
   },
   "variables": {
     "absent": "Saknar {variables}.",
@@ -49,6 +59,44 @@
     "unopened": "Ett {close} saknar sitt {open}. Skriv {escaped} för en vanlig klammer.",
     "invalid_variable": "{text} är inget giltigt variabelnamn. Skriv {escaped} för en vanlig klammer."
   },
+  "pages": {
+    "size_label": "Rader per sida",
+    "all": "Alla",
+    "range": "{from}–{to} av {total}",
+    "previous": "Föregående sida",
+    "next": "Nästa sida",
+    "page": "Sida {page}"
+  },
+  "files": {
+    "title": "Meddelandefiler",
+    "intro": "paraedit redigerar JSON-filerna som {settings} pekar ut. Varje språk har en egen fil.",
+    "naming_heading": "Så måste filerna heta",
+    "naming_text": "Ett sökvägsmönster talar om var filerna finns. {placeholder} byts mot varje språkkod, så {example} betyder {example_sv}, {example_en} och så vidare.",
+    "naming_rules": "Filnamnet (eller en mapp i sökvägen) måste vara språkkoden precis som i språklistan, t.ex. sv, en, en-US eller pt-BR. Mönstret måste innehålla {placeholder} en gång och sluta på .json. Sökvägar utgår från {root}.",
+    "linked_heading": "Länkade filer",
+    "keys": "Nycklar: {count}",
+    "invalid_json": "Inte giltig JSON",
+    "not_created": "Inte skapad än",
+    "create": "Skapa",
+    "unlink": "Koppla bort",
+    "unlink_hint": "Sluta använda filerna. De ligger kvar på disken.",
+    "several_note": "Varje mönster läses och sparas för sig, så en nyckel sparas tillbaka till filen den kom från. Paraglide slår ihop alla när det kompilerar, så en nyckel bör bara finnas på ett ställe.",
+    "add_heading": "Länka fler filer",
+    "pattern_label": "Sökvägsmönster",
+    "link": "Länka",
+    "preview": "Kommer att läsa",
+    "suggestions_heading": "Förslag från projektet",
+    "suggestions_none": "Hittade inga andra meddelandefiler i projektet.",
+    "found": "Hittade: {locales}",
+    "languages_heading": "Språk",
+    "locale_label": "Språkkod",
+    "locale_placeholder": "t.ex. de, fr, pt-BR",
+    "add_locale": "Lägg till språk",
+    "add_locale_hint": "Lägger till språket i projektet och skapar en tom fil för det på varje länkad plats.",
+    "remove_locale": "Ta bort {language}",
+    "remove_locale_hint": "Tar bort språket från projektet. Filerna ligger kvar på disken.",
+    "close": "Stäng"
+  },
   "errors": {
     "load_catalog": "Kunde inte hämta översättningarna ({status}).",
     "unknown_locale": "Okänt språk: {locale}",
@@ -58,7 +106,16 @@
     "forbidden": "Endast lokala anrop tillåts.",
     "reload_failed": "Kunde inte läsa om projektet: {detail}",
     "crashed": "Något gick fel och vyn kunde inte visas.",
-    "reload": "Ladda om"
+    "reload": "Ladda om",
+    "invalid_pattern": "Ett sökvägsmönster behöver {placeholder} en gång och måste sluta på .json.",
+    "duplicate_pattern": "De filerna är redan länkade.",
+    "last_pattern": "Projektet behöver minst en länkad plats.",
+    "unknown_pattern": "Mönstret är inte länkat: {pattern}",
+    "invalid_locale": "Inte en språkkod: {locale}",
+    "duplicate_locale": "Projektet har redan {locale}.",
+    "base_locale": "Basspråket kan inte tas bort.",
+    "file_exists": "Filen finns redan.",
+    "setup": "Kunde inte läsa filinställningarna ({status})."
   },
   "footer": {
     "live": "Bevakar filerna",

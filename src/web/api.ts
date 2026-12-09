@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Catalog, Entry, SaveRequest, SaveResponse } from "../shared/types.ts";
+import type { Catalog, Entry, ErrorResponse, SaveRequest, SaveResponse, Setup, SetupAction } from "../shared/types.ts";
 import { ApiError, type Problem } from "./i18n.ts";
 
 export type Connection = "connecting" | "live" | "offline";
@@ -86,4 +86,22 @@ export function useCatalog(): CatalogState {
   }, []);
 
   return { catalog, error, connection, lastExternalReload, save };
+}
+
+export async function fetchSetup(): Promise<Setup> {
+  const res = await fetch("/api/setup");
+  if (!res.ok) throw new ApiError("setup", `Could not load the file settings (${res.status})`, { status: String(res.status) });
+  return (await res.json()) as Setup;
+}
+
+/** Changes linked files or languages. The catalog reloads through the "saved" event. */
+export async function changeSetup(action: SetupAction): Promise<Setup> {
+  const res = await fetch("/api/setup", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(action),
+  });
+  const body = (await res.json()) as { setup: Setup } | ErrorResponse;
+  if ("error" in body) throw new ApiError(body.code, body.error, body.params);
+  return body.setup;
 }

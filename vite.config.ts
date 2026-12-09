@@ -22,9 +22,14 @@ export default defineConfig({
   build: {
     outDir: here("./dist/web"),
     emptyOutDir: true,
+    // Flags stay separate files, fetched only for the languages shown,
+    // instead of ~280 data URLs inlined into the bundle.
+    assetsInlineLimit: (file) => (file.includes("flag-icons") ? false : undefined),
   },
   server: {
-    port: 5173,
+    // Not Vite's default 5173, so paraedit runs next to other projects' dev servers.
+    port: 5747,
+    strictPort: true,
     proxy: { "/api/": { target: "http://localhost:4748", changeOrigin: false } },
   },
 });

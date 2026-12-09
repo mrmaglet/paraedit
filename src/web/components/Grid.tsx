@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Tooltip } from "@heroui/react";
 import type { Cell, Entry } from "../../shared/types.ts";
-import { cellIsEmpty, lastSegment, type Issues } from "../../shared/filter.ts";
+import { cellIsEmpty, lastSegment, type Issues, type Sort, type SortColumn } from "../../shared/filter.ts";
 import { CellEditor, formatVariables, type EditorExit } from "./CellEditor.tsx";
 import { m } from "../i18n.ts";
 import { MessageText } from "./MessageText.tsx";
 import { Check, Copy, Lock, Warning } from "./icons.tsx";
+import { Flag } from "./Flag.tsx";
 
 export type GridRow =
   | { type: "group"; path: string; count: number }
@@ -21,8 +22,13 @@ export function Grid(props: {
   scope: string;
   onScope: (scope: string) => void;
   onSave: (key: string, locale: string, text: string) => Promise<void>;
+  /** Undefined: key order, grouped by namespace. */
+  sort: Sort | undefined;
+  onSort: (column: SortColumn) => void;
 }) {
-  const { rows, locales, baseLocale, scope, onScope, onSave } = props;
+  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort } = props;
+  // Without group rows the key column shows whole key paths.
+  const flat = !rows.some((r) => r.type === "group");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<Pos>();
   const [editing, setEditing] = useState<Pos>();
@@ -110,14 +116,15 @@ export function Grid(props: {
           className="sticky top-0 z-20 grid border-b border-separator bg-background-secondary/95 text-xs font-medium text-muted backdrop-blur"
           style={gridStyle}
         >
-          <div role="columnheader" className="px-3 py-2">
-            {m["grid.key_column"]()}
-          </div>
+          <SortHeader column="key" label={m["grid.key_column"]()} sort={sort ?? { column: "key", dir: "asc" }} onSort={onSort}>
+            {flat ? m["grid.full_key"]() : m["grid.key_column"]()}
+          </SortHeader>
           {locales.map((locale) => (
-            <div role="columnheader" key={locale} className="px-3 py-2">
+            <SortHeader key={locale} column={`locale:${locale}`} label={locale} sort={sort} onSort={onSort}>
+              <Flag locale={locale} className="mr-1.5" />
               <span className="font-mono text-foreground">{locale}</span>
               {locale === baseLocale && <span className="ml-1.5 text-muted">{m["grid.base"]()}</span>}
-            </div>
+            </SortHeader>
           ))}
         </div>
 
@@ -150,7 +157,7 @@ export function Grid(props: {
                 className="absolute inset-x-0 top-0 grid border-b border-separator hover:bg-surface-secondary/40"
                 style={{ ...style, ...gridStyle }}
               >
-                <KeyCell entryKey={entry.key} />
+                <KeyCell entryKey={entry.key} full={flat} source={entry.source} />
                 {locales.map((locale) => {
                   const pos = { key: entry.key, locale };
                   const isEditing = editing?.key === entry.key && editing.locale === locale;
@@ -243,13 +250,39 @@ function GroupHeader(props: { path: string; count: number; scope: string; onScop
   );
 }
 
-function KeyCell(props: { entryKey: string }) {
-  const { entryKey } = props;
+function SortHeader(props: {
+  column: SortColumn;
+  label: string;
+  sort: Sort | undefined;
+  onSort: (column: SortColumn) => void;
+  children: ReactNode;
+}) {
+  const { column, label, sort, onSort, children } = props;
+  const dir = sort?.column === column ? sort.dir : undefined;
+  return (
+    <div role="columnheader" aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"} className="min-w-0">
+      <button
+        type="button"
+        onClick={() => onSort(column)}
+        title={m["grid.sort_by"]({ column: label })}
+        className="group flex w-full items-center px-3 py-2 text-left hover:bg-default/60 hover:text-foreground"
+      >
+        <span className="flex min-w-0 items-center truncate">{children}</span>
+        <span className={`ml-1.5 text-[10px] ${dir ? "text-foreground" : "invisible text-muted group-hover:visible"}`} aria-hidden>
+          {dir === "desc" ? "▼" : "▲"}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+function KeyCell(props: { entryKey: string; full: boolean; source: string | undefined }) {
+  const { entryKey, full, source } = props;
   const [copied, setCopied] = useState(false);
   return (
     <div role="rowheader" className="group flex min-w-0 items-start gap-1 px-3 py-3">
-      <span className="min-w-0 truncate font-mono text-[13px]" title={entryKey}>
-        {lastSegment(entryKey)}
+      <span className="min-w-0 truncate font-mono text-[13px]" title={source ? `${entryKey}\n${source}` : entryKey}>
+        {full ? entryKey : lastSegment(entryKey)}
       </span>
       <button
         type="button"

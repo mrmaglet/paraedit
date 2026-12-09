@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildTree, compareKeys, entryIssues, inScope, matchesQuery } from "../src/shared/filter.ts";
+import { buildTree, compareKeys, entryIssues, filterTree, inScope, matchesQuery, sortEntries } from "../src/shared/filter.ts";
 import type { Entry } from "../src/shared/types.ts";
 
 const cell = (text: string, variables: string[] = []) => ({ text, editable: true, variables });
@@ -69,17 +69,49 @@ test("compareKeys keeps a namespace's own keys together, before sub-namespaces",
   expect(keys.sort(compareKeys)).toEqual(["a_b", "b", "a.a", "a.z", "a.b.a", "a.b.c"]);
 });
 
-test("buildTree counts keys and missing per namespace", () => {
+test("buildTree counts keys and missing per namespace and locale", () => {
   const tree = buildTree([
-    { key: "a.b.c", missing: true },
-    { key: "a.b.d", missing: false },
-    { key: "a.e", missing: false },
-    { key: "flat", missing: true },
+    { key: "a.b.c", missing: ["en"], empty: [] },
+    { key: "a.b.d", missing: [], empty: [] },
+    { key: "a.e", missing: [], empty: [] },
+    { key: "flat", missing: ["en", "fi"], empty: [] },
+    { key: "a.b.f", missing: [], empty: ["fi"] },
   ]);
-  expect(tree.count).toBe(4);
-  expect(tree.missing).toBe(2);
+  expect(tree.count).toBe(5);
+  expect(tree.missing).toBe(3);
+  expect(tree.gaps).toEqual({ en: { missing: 2, empty: 0 }, fi: { missing: 1, empty: 1 } });
   expect(tree.children.map((c) => c.path)).toEqual(["a"]);
   const a = tree.children[0]!;
-  expect([a.count, a.missing]).toEqual([3, 1]);
-  expect(a.children.map((c) => [c.path, c.count, c.missing])).toEqual([["a.b", 2, 1]]);
+  expect([a.count, a.missing]).toEqual([4, 2]);
+  expect(a.gaps).toEqual({ en: { missing: 1, empty: 0 }, fi: { missing: 0, empty: 1 } });
+  expect(a.children.map((c) => [c.path, c.count, c.missing])).toEqual([["a.b", 3, 2]]);
+});
+
+test("filterTree keeps matches with their subtree and opens their ancestors", () => {
+  const tree = buildTree(
+    ["shop.cart.title", "shop.checkout.pay", "admin.users.title", "admin.cart.x"].map((key) => ({ key, missing: [], empty: [] })),
+  );
+  const { tree: filtered, expand } = filterTree(tree, "CART");
+  expect(filtered.children.map((c) => [c.path, c.children.map((g) => g.path)])).toEqual([
+    ["admin", ["admin.cart"]],
+    ["shop", ["shop.cart"]],
+  ]);
+  expect([...expand].sort()).toEqual(["admin", "shop"]);
+  expect(filterTree(tree, "shop").tree.children[0]!.children.length).toBe(2);
+  expect(filterTree(tree, "nothing").tree.children).toEqual([]);
+});
+
+test("sortEntries sorts by a locale's text, keeping empty ones last", () => {
+  const items = entries.map((entry) => ({ entry }));
+  const keys = (sort: Parameters<typeof sortEntries>[1]) => sortEntries(items, sort).map((i) => i.entry.key);
+  expect(keys({ column: "locale:en", dir: "asc" })).toEqual([
+    "exempel.admin.users.invite",
+    "exempel.admin.users.title",
+    "exempel.administration.x",
+    "exempel.shop.checkout",
+    "other.exempel.admin",
+  ]);
+  expect(keys({ column: "locale:en", dir: "desc" }).slice(0, 2)).toEqual(["exempel.admin.users.title", "exempel.admin.users.invite"]);
+  expect(keys({ column: "locale:sv", dir: "asc" })[0]).toBe("exempel.administration.x");
+  expect(keys({ column: "key", dir: "desc" })[0]).toBe("other.exempel.admin");
 });
