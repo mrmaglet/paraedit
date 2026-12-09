@@ -29,7 +29,8 @@
   ],
   "scripts": {
     "dev": "bun run --parallel dev:server dev:web",
-    "dev:server": "bun --watch src/cli.ts --project example --port 4748 --no-open",
+    "dev:server": "bun scripts/dev-project.ts && bun --watch src/cli.ts --project .dev/example --port 4748 --no-open",
+    "dev:reset": "bun scripts/dev-project.ts --reset",
     "dev:web": "vite",
     "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/web/paraglide",
     "build": "vite build && vite build --config vite.cli.config.ts && chmod +x dist/cli.js",

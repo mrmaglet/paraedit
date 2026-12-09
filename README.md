@@ -126,14 +126,15 @@ The interface is itself translated with Paraglide JS (`project.inlang/` and `mes
 
 ```sh
 bun install
-bun run dev        # API on :4748 against ./example, Vite UI on http://localhost:5747
+bun run dev        # API on :4748 against a copy of ./example in .dev/, Vite UI on http://localhost:5747
+bun run dev:reset  # throw away your dev edits and copy ./example again
 bun test           # unit tests + integration tests that edit a copy of ./example and check the JSON on disk
 bun run typecheck
 bun run build      # dist/cli.js (Node) + dist/web (static UI)
 node dist/cli.js --project example
 ```
 
-`bun run dev` edits the files in `example/`. Restore them with `git checkout example`. Running `bun src/cli.ts` in the repo root opens paraedit's own UI translations instead.
+`bun run dev` edits a gitignored copy of `example/` in `.dev/example/`, so the committed example (used by the tests and CI) stays untouched. The copy survives restarts; `bun run dev:reset` starts over from `example/`. Running `bun src/cli.ts` in the repo root opens paraedit's own UI translations instead.
 
 CI (`.github/workflows/ci.yml`) type-checks and tests the code, builds it with Node, and smoke-tests `dist/cli.js` under Node. On every push to `main`, `.github/workflows/dist-branch.yml` commits the build to the `dist` branch, which is what installs from GitHub use.
 
