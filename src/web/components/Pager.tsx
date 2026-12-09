@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pagination, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { PAGE_SIZES } from "../state.ts";
 import { getLocale, m } from "../i18n.ts";
@@ -11,8 +12,10 @@ export function Pager(props: {
   pageCount: number;
   onSize: (size: number) => void;
   onPage: (page: number) => void;
+  /** Small controls at the bar's far end. */
+  children?: ReactNode;
 }) {
-  const { total, size, page, pageCount, onSize, onPage } = props;
+  const { total, size, page, pageCount, onSize, onPage, children } = props;
   const number = (n: number) => n.toLocaleString(getLocale());
   const from = size ? (page - 1) * size + 1 : 1;
   const to = size ? Math.min(total, page * size) : total;
@@ -42,8 +45,9 @@ export function Pager(props: {
 
       <span className="tabular-nums">{m["pages.range"]({ from: number(from), to: number(to), total: number(total) })}</span>
 
+      <div className="ml-auto flex items-center gap-4">
       {pageCount > 1 && (
-        <Pagination size="sm" className="ml-auto w-auto">
+        <Pagination size="sm" className="w-auto">
           <Pagination.Content>
             <Pagination.Item>
               <Pagination.Previous isDisabled={page <= 1} onPress={() => onPage(page - 1)} aria-label={m["pages.previous"]()}>
@@ -71,6 +75,8 @@ export function Pager(props: {
           </Pagination.Content>
         </Pagination>
       )}
+      {children}
+      </div>
     </div>
   );
 }

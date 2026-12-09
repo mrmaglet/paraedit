@@ -64,10 +64,12 @@
     "drag_column": "Dra för att flytta kolumnen (eller Alt+← / Alt+→)",
     "sort_by": "Sortera på {column}",
     "full_key": "Nyckelsökväg",
+    "column_filter_label": "Filtrera {column} i alla rader",
     "group_filter_placeholder": "Filtrera…",
     "group_filter_label": "Filtrera {column} i {path}",
     "group_column": "Grupp",
-    "clear_filter": "Rensa: {column}"
+    "clear_filter": "Rensa: {column}",
+    "open_record": "Öppna {key} som formulär"
   },
   "variables": {
     "absent": "Saknar {variables}.",
@@ -80,6 +82,9 @@
   },
   "pages": {
     "size_label": "Rader per sida",
+    "show_group_fields": "Visa gruppernas filterfält",
+    "hide_group_fields": "Dölj gruppernas filterfält",
+    "group_fields_hint": "Filterfälten i varje grupprad. Ett fält med ett filter syns alltid.",
     "all": "Alla",
     "range": "{from}–{to} av {total}",
     "previous": "Föregående sida",
@@ -146,7 +151,8 @@
     "hint_newline": "ny rad",
     "hint_cancel": "avbryt",
     "file_count": "Filer: {count}",
-    "hint_filter_group": "filtrera grupp"
+    "hint_filter_group": "filtrera grupp",
+    "hint_open_record": "öppna som formulär"
   },
   "syntax_help": {
     "title": "Söksyntax",
@@ -158,5 +164,28 @@
     "not": "Uteslut det som matchar.",
     "phrase": "Flera ord som en term.",
     "groups": "Varje grupprad har ett filter per kolumn (hovra över förstoringsglaset). I nyckelkolumnen söker ord i nyckeln, i en språkkolumn i det språket, och ! betyder att texten saknas eller är tom där. Tryck F i en cell för att hoppa till den kolumnens filter i gruppen."
+  },
+  "record": {
+    "back": "Tabell",
+    "position": "{index} av {total}",
+    "previous": "Föregående nyckel",
+    "next": "Nästa nyckel",
+    "not_in_list": "Nyckeln finns inte bland tabellens rader (sökning, filter eller mapp), så det finns ingen föregående eller nästa.",
+    "hidden_locales": "Dolda språk:",
+    "show_locale": "Visa {language}",
+    "saved": "Sparat",
+    "unsaved": "Inte sparat",
+    "missing": "Saknas",
+    "placeholder": "Inte översatt än",
+    "hint_save": "spara och nästa språk",
+    "hint_step": "föregående/nästa nyckel",
+    "hint_back": "tillbaka till tabellen",
+    "hint_move": "flytta språk",
+    "drag": "Dra för att sortera språken",
+    "sort_label": "Sortera språk",
+    "sort_custom": "Egen ordning",
+    "sort_asc": "Namn A–Ö",
+    "sort_desc": "Namn Ö–A",
+    "sort_base_first": "Basspråket alltid överst"
   }
 }

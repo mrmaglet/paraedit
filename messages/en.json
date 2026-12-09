@@ -64,10 +64,12 @@
     "drag_column": "Drag to move the column (or Alt+← / Alt+→)",
     "sort_by": "Sort by {column}",
     "full_key": "Key path",
+    "column_filter_label": "Filter {column} in all rows",
     "group_filter_placeholder": "Filter…",
     "group_filter_label": "Filter {column} in {path}",
     "group_column": "Group",
-    "clear_filter": "Clear: {column}"
+    "clear_filter": "Clear: {column}",
+    "open_record": "Open {key} as a form"
   },
   "variables": {
     "absent": "Missing {variables}.",
@@ -80,6 +82,9 @@
   },
   "pages": {
     "size_label": "Rows per page",
+    "show_group_fields": "Show group filter fields",
+    "hide_group_fields": "Hide group filter fields",
+    "group_fields_hint": "The filter fields in each group row. A field holding a filter always shows.",
     "all": "All",
     "range": "{from}–{to} of {total}",
     "previous": "Previous page",
@@ -146,7 +151,8 @@
     "hint_newline": "new line",
     "hint_cancel": "cancel",
     "file_count": "Files: {count}",
-    "hint_filter_group": "filter group"
+    "hint_filter_group": "filter group",
+    "hint_open_record": "open as form"
   },
   "syntax_help": {
     "title": "Search syntax",
@@ -158,5 +164,28 @@
     "not": "Exclude what matches.",
     "phrase": "Several words as one term.",
     "groups": "Every group row has a filter per column (hover the magnifier). In the key column words search the key; in a language column they search that language, and ! means missing or empty there. Press F in a cell to jump to that column's filter in its group."
+  },
+  "record": {
+    "back": "Table",
+    "position": "{index} of {total}",
+    "previous": "Previous key",
+    "next": "Next key",
+    "not_in_list": "This key is not among the table's rows (search, filter or folder), so there is no previous or next.",
+    "hidden_locales": "Hidden languages:",
+    "show_locale": "Show {language}",
+    "saved": "Saved",
+    "unsaved": "Not saved",
+    "missing": "Missing",
+    "placeholder": "Not translated yet",
+    "hint_save": "save and next language",
+    "hint_step": "previous/next key",
+    "hint_back": "back to the table",
+    "hint_move": "move language",
+    "drag": "Drag to sort the languages",
+    "sort_label": "Sort languages",
+    "sort_custom": "Own order",
+    "sort_asc": "Name A–Z",
+    "sort_desc": "Name Z–A",
+    "sort_base_first": "Base language always first"
   }
 }

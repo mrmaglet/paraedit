@@ -31,3 +31,9 @@ body {
 .breadcrumbs .breadcrumbs__separator {
   align-self: center;
 }
+
+/* Button labels: centre the capitals, not the font's line box, in which system
+   fonts such as Noto Sans sit a pixel or two high. (Ignored where unsupported.) */
+.btn-label {
+  text-box: trim-both cap alphabetic;
+}

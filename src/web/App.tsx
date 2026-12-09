@@ -14,8 +14,9 @@ import {
 } from "../shared/filter.ts";
 import type { Entry } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
-import { moveLocale, orderLocales, useViewState, withGroupFilter, type Filter } from "./state.ts";
+import { moveLocale, orderLocales, useStoredFlag, useViewState, withColumnFilter, withGroupFilter, type Filter } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
+import { Record, RecordHints } from "./components/Record.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { LanguageMenu } from "./components/LanguageMenu.tsx";
 import { FilesDialog } from "./components/FilesDialog.tsx";
@@ -31,12 +32,16 @@ export function App() {
   const query = useDeferredValue(view.query);
   const groupQueries = useDeferredValue(view.groups);
   const groupsKey = JSON.stringify(view.groups);
+  const columnQueries = useDeferredValue(view.columns);
+  const columnsKey = JSON.stringify(view.columns);
+  // The filter fields in each group's header row; can be hidden as they are busy to look at.
+  const [groupFields, setGroupFields] = useStoredFlag("groupFilterFields", true);
   const [filesOpen, setFilesOpen] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
   // filter (e.g. "Missing"), so a row doesn't vanish right after you fill it in.
   const [pinned, setPinned] = useState<Set<string>>(() => new Set());
-  useEffect(() => setPinned(new Set()), [view.scope, view.query, view.filter, groupsKey]);
+  useEffect(() => setPinned(new Set()), [view.scope, view.query, view.filter, groupsKey, columnsKey]);
 
   const ordered = useMemo(() => (catalog ? orderLocales(catalog.locales, view.order) : []), [catalog, view.order]);
   const locales = useMemo(
@@ -71,7 +76,14 @@ export function App() {
   );
 
   const knownLocales = catalog?.locales;
-  const matchesSearch = useMemo(() => compileQuery(query, locales, knownLocales), [query, locales, knownLocales]);
+  const matchesSearch = useMemo(() => {
+    const search = compileQuery(query, locales, knownLocales);
+    // The filter row's fields: each one searches its own column, all of them at once.
+    const tests = Object.entries(columnQueries)
+      .filter(([, q]) => q.trim())
+      .map(([column, q]) => compileQuery(q, locales, knownLocales, column));
+    return (entry: Entry) => search(entry) && tests.every((test) => test(entry));
+  }, [query, columnQueries, locales, knownLocales]);
   // A group's column filters apply to its own rows (the keys directly in that
   // namespace), all of them at once.
   const passesGroups = useMemo(() => {
@@ -138,9 +150,32 @@ export function App() {
   const page = Math.min(view.page, pageCount);
   const rows = useMemo(() => toRows(view.size ? units.slice((page - 1) * view.size, page * view.size) : units), [units, view.size, page]);
 
+  // The record: one key as a form. Its neighbours are the table's rows, across pages.
+  const listed = useMemo(() => units.flatMap((unit) => (unit.item ? [unit.item] : [])), [units]);
+  const record = useMemo(() => {
+    if (!view.key) return undefined;
+    const item = analysed.find(({ entry }) => entry.key === view.key);
+    if (!item) return undefined;
+    const index = listed.findIndex(({ entry }) => entry.key === view.key);
+    return { ...item, position: index === -1 ? undefined : { index, total: listed.length } };
+  }, [view.key, analysed, listed]);
+  // The table comes back on the page of the record it was left at, with its row focused.
+  const returnTo = useRef<string>(undefined);
+  const openRecord = useCallback((key: string) => setView({ key }), [setView]);
+  const closeRecord = () => {
+    const key = view.key;
+    returnTo.current = key;
+    const at = units.findIndex((unit) => unit.item?.entry.key === key);
+    setView({ key: "", ...(view.size && at !== -1 ? { page: Math.floor(at / view.size) + 1 } : {}) });
+  };
+
   const setGroupFilter = useCallback(
     (path: string, column: string, value: string) => setView({ groups: withGroupFilter(view.groups, path, column, value) }),
     [view.groups, setView],
+  );
+  const setColumnFilter = useCallback(
+    (column: string, value: string) => setView({ columns: withColumnFilter(view.columns, column, value) }),
+    [view.columns, setView],
   );
   const groupFilters = Object.entries(view.groups).flatMap(([path, columns]) =>
     Object.entries(columns).map(([column, value]) => ({ path, column, value })),
@@ -245,15 +280,15 @@ export function App() {
           }}
           size="sm"
         >
-          <ToggleButton id="all">{m["header.filter_all"]({ count: counts.all })}</ToggleButton>
-          <ToggleButton id="missing">{m["header.filter_missing"]({ count: counts.missing })}</ToggleButton>
-          <ToggleButton id="warnings">{m["header.filter_warnings"]({ count: counts.warnings })}</ToggleButton>
+          <ToggleButton id="all"><span className="btn-label">{m["header.filter_all"]({ count: counts.all })}</span></ToggleButton>
+          <ToggleButton id="missing"><span className="btn-label">{m["header.filter_missing"]({ count: counts.missing })}</span></ToggleButton>
+          <ToggleButton id="warnings"><span className="btn-label">{m["header.filter_warnings"]({ count: counts.warnings })}</span></ToggleButton>
         </ToggleButtonGroup>
 
         <div className="ml-auto flex items-center gap-1.5" aria-label={m["header.visible_locales"]()}>
           <Button size="sm" variant="ghost" onPress={() => setFilesOpen(true)} className="mr-1">
             <Folder className="size-3.5" />
-            {m["header.files"]()}
+            <span className="btn-label">{m["header.files"]()}</span>
           </Button>
           {catalog.locales.length > 1 &&
             (() => {
@@ -273,7 +308,7 @@ export function App() {
                     aria-label={m["header.show_all_hint"]()}
                     onPress={() => setView({ hidden: [] })}
                   >
-                    {m["header.show_all_locales"]()}
+                    <span className="btn-label">{m["header.show_all_locales"]()}</span>
                   </Button>
                   <span className="text-muted" aria-hidden>
                     /
@@ -286,12 +321,13 @@ export function App() {
                     aria-label={m["header.hide_all_hint"]()}
                     onPress={() => setView({ hidden: others })}
                   >
-                    {m["header.hide_all_locales"]()}
+                    <span className="btn-label">{m["header.hide_all_locales"]()}</span>
                   </Button>
                 </div>
               );
             })()}
-          {ordered.map((locale) => {
+          {/* The base language first, whatever the column order. */}
+          {[catalog.baseLocale, ...ordered.filter((l) => l !== catalog.baseLocale)].map((locale) => {
             const isBase = locale === catalog.baseLocale;
             const shown = isBase || !view.hidden.includes(locale);
             const toggle = (
@@ -309,7 +345,7 @@ export function App() {
               >
                 {/* The flag dims with the label: for the base language and for hidden ones. */}
                 <Flag locale={locale} className={isBase || !shown ? "opacity-50" : undefined} />
-                {locale}
+                <span className="btn-label">{locale}</span>
               </ToggleButton>
             );
             if (!isBase) return toggle;
@@ -348,7 +384,7 @@ export function App() {
             </Breadcrumbs>
             {openableNamespace && (
               <Button size="sm" variant="ghost" onPress={openNamespace}>
-                {m["toolbar.open_as_folder"]({ namespace: openableNamespace })}
+                <span className="btn-label">{m["toolbar.open_as_folder"]({ namespace: openableNamespace })}</span>
                 <Kbd className="ml-1">
                   <Kbd.Content>Enter</Kbd.Content>
                 </Kbd>
@@ -382,7 +418,7 @@ export function App() {
                 ))}
                 {groupFilters.length > 1 && (
                   <Button size="sm" variant="ghost" className="h-6 min-w-0 px-2 text-xs" onPress={() => setView({ groups: {} })}>
-                    {m["toolbar.clear_group_filters"]()}
+                    <span className="btn-label">{m["toolbar.clear_group_filters"]()}</span>
                   </Button>
                 )}
               </div>
@@ -393,7 +429,7 @@ export function App() {
               isSelected={view.grouped}
               onChange={(grouped) => setView({ grouped })}
             >
-              {m["toolbar.group_by_folder"]()}
+              <span className="btn-label">{m["toolbar.group_by_folder"]()}</span>
             </ToggleButton>
             <span className="text-xs text-muted tabular-nums">
               {m["toolbar.key_count"]({ shown, total: catalog.entries.length })}
@@ -408,7 +444,31 @@ export function App() {
             </div>
           )}
 
-          {rows.length > 0 ? (
+          {record ? (
+            <Record
+              entry={record.entry}
+              issues={record.issues}
+              locales={locales}
+              order={view.recordOrder}
+              // Dragging a field makes the order the record's own again.
+              onOrder={(recordOrder) => setView({ recordOrder, recordSort: "custom" })}
+              sort={view.recordSort}
+              onSort={(recordSort) => setView({ recordSort })}
+              baseFirst={view.recordBaseFirst}
+              onBaseFirst={(recordBaseFirst) => setView({ recordBaseFirst })}
+              hiddenLocales={ordered.filter((l) => !locales.includes(l))}
+              baseLocale={catalog.baseLocale}
+              position={record.position}
+              onSave={onSave}
+              onClose={closeRecord}
+              onStep={(step) => {
+                const next = record.position && listed[record.position.index + step];
+                if (next) setView({ key: next.entry.key });
+              }}
+              onScope={(scope) => setView({ scope, key: "" })}
+              onShowLocale={(locale) => setView({ hidden: view.hidden.filter((l) => l !== locale) })}
+            />
+          ) : rows.length > 0 ? (
             <Grid
               key={page}
               rows={rows}
@@ -423,20 +483,25 @@ export function App() {
               onGroupSort={() => setView({ groupSort: view.groupSort === "asc" ? "desc" : "asc" })}
               groupFilters={view.groups}
               onGroupFilter={setGroupFilter}
+              groupFilterFields={groupFields}
+              columnFilters={view.columns}
+              onColumnFilter={setColumnFilter}
               onMoveLocale={onMoveLocale}
+              onOpen={openRecord}
+              initialKey={returnTo.current}
             />
           ) : (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">
               <div>
                 <p className="mb-3">{m["empty.no_match"]()}</p>
-                <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {} })}>
-                  {m["empty.clear"]()}
+                <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {}, columns: {} })}>
+                  <span className="btn-label">{m["empty.clear"]()}</span>
                 </Button>
               </div>
             </div>
           )}
 
-          {units.length > 0 && (
+          {!record && units.length > 0 && (
             <Pager
               total={units.length}
               size={view.size}
@@ -444,7 +509,19 @@ export function App() {
               pageCount={pageCount}
               onSize={(size) => setView({ size })}
               onPage={(next) => setView({ page: next })}
-            />
+            >
+              {view.grouped && (
+                <button
+                  type="button"
+                  aria-pressed={groupFields}
+                  onClick={() => setGroupFields(!groupFields)}
+                  title={m["pages.group_fields_hint"]()}
+                  className="rounded px-1.5 py-0.5 text-muted hover:bg-default hover:text-foreground"
+                >
+                  {groupFields ? m["pages.hide_group_fields"]() : m["pages.show_group_fields"]()}
+                </button>
+              )}
+            </Pager>
           )}
         </main>
       </div>
@@ -461,6 +538,10 @@ export function App() {
         {lastExternalReload && <span>{m["footer.reloaded"]({ time: lastExternalReload.toLocaleTimeString(getLocale()) })}</span>}
         {error && <span className="text-danger">{describe(error)}</span>}
         <span className="ml-auto hidden lg:inline">
+          {record ? (
+            <RecordHints />
+          ) : (
+            <>
           <Kbd>
             <Kbd.Content>Enter</Kbd.Content>
           </Kbd>{" "}
@@ -480,7 +561,13 @@ export function App() {
           <Kbd>
             <Kbd.Content>F</Kbd.Content>
           </Kbd>{" "}
-          {m["footer.hint_filter_group"]()}
+          {m["footer.hint_filter_group"]()} ·{" "}
+          <Kbd>
+            <Kbd.Content>Alt+Enter</Kbd.Content>
+          </Kbd>{" "}
+          {m["footer.hint_open_record"]()}
+            </>
+          )}
         </span>
         <button
           type="button"

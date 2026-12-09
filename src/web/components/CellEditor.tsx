@@ -40,13 +40,7 @@ export function CellEditor(props: {
     el.style.height = `${el.scrollHeight}px`;
   }, [draft]);
 
-  let syntaxError: string | undefined;
-  try {
-    textToPattern(draft);
-  } catch (e) {
-    syntaxError = e instanceof TextSyntaxError ? describe({ code: e.code, params: e.text ? { text: e.text } : {}, message: e.message }) : String(e);
-  }
-  const diff = baseVariables ? variableDiff(baseVariables, textVariables(draft)) : undefined;
+  const { syntaxError, diff } = checkDraft(draft, baseVariables);
 
   const commit = async (exit: EditorExit) => {
     if (finished.current || inFlight.current) return;
@@ -114,6 +108,18 @@ export function CellEditor(props: {
       )}
     </div>
   );
+}
+
+/** A draft's syntax error, and how its variables differ from the base language's (when given). */
+export function checkDraft(draft: string, baseVariables: string[] | undefined) {
+  let syntaxError: string | undefined;
+  try {
+    textToPattern(draft);
+  } catch (e) {
+    syntaxError = e instanceof TextSyntaxError ? describe({ code: e.code, params: e.text ? { text: e.text } : {}, message: e.message }) : String(e);
+  }
+  const diff = baseVariables ? variableDiff(baseVariables, textVariables(draft)) : undefined;
+  return { syntaxError, diff };
 }
 
 /** ["a", "b"] → "{a}, {b}" */

@@ -27,14 +27,22 @@ export function Grid(props: {
   onSort: (column: SortColumn) => void;
   groupSort: "asc" | "desc";
   onGroupSort: () => void;
-  /** Filters typed in the group header rows, by namespace path. */
-  /** By path, then by column ("key" or a locale). */
+  /** Filters typed in the group header rows: by namespace path, then by column, then by column ("key" or a locale). */
   groupFilters: Record<string, Record<string, string>>;
   onGroupFilter: (path: string, column: string, value: string) => void;
+  /** Whether group rows show their filter fields (one that holds a filter always shows). */
+  groupFilterFields: boolean;
+  /** The filter row under the column headers, by column ("key" or a locale); applies to all rows. */
+  columnFilters: Record<string, string>;
+  onColumnFilter: (column: string, value: string) => void;
   /** Moves a language column to just before (or after) another. */
   onMoveLocale: (locale: string, target: string, after: boolean) => void;
+  /** Opens a key as a record (click on its name, or Alt+Enter on one of its cells). */
+  onOpen: (key: string) => void;
+  /** Key whose row is scrolled to and focused on mount, e.g. the record just closed. */
+  initialKey?: string;
 }) {
-  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, onMoveLocale } = props;
+  const { rows, locales, baseLocale, scope, onScope, onSave, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, groupFilterFields, columnFilters, onColumnFilter, onMoveLocale, onOpen, initialKey } = props;
   // Column drag: the locale being dragged, and where it would land.
   const [dragged, setDragged] = useState<string>();
   const [dropAt, setDropAt] = useState<{ locale: string; after: boolean }>();
@@ -92,10 +100,20 @@ export function Grid(props: {
     [entryIndex, virtualizer],
   );
 
-  /** Focuses a column's filter in the header of the group a key is in ("f" on a cell). */
+  /** Focuses a field of the filter row under the column headers. */
+  const focusColumnFilter = useCallback((column: string) => {
+    scrollRef.current?.querySelector<HTMLInputElement>(`[data-column-filter="${CSS.escape(column)}"]`)?.focus();
+  }, []);
+
+  /**
+   * "f" on a cell: focuses that column's filter in the header of the key's group,
+   * or in the filter row when there are no group rows or their fields are hidden.
+   */
   const focusGroupFilter = useCallback(
     (key: string, column: string) => {
       const path = parentOf(key);
+      const shown = groupFilterFields || !!groupFilters[path]?.[column];
+      if (flat || !shown) return focusColumnFilter(column);
       const index = groupIndex.get(path);
       if (index === undefined) return;
       virtualizer.scrollToIndex(index, { align: "auto" });
@@ -105,7 +123,18 @@ export function Grid(props: {
           ?.focus();
       });
     },
-    [groupIndex, virtualizer],
+    [groupIndex, virtualizer, flat, groupFilterFields, groupFilters, focusColumnFilter],
+  );
+
+  /** Leaves a field of the filter row: Enter/↓ to the first row, Esc back to the last active cell. */
+  const leaveColumnFilter = useCallback(
+    (column: string, to: "first" | "back") => {
+      const locale = locales.includes(column) ? column : active && locales.includes(active.locale) ? active.locale : locales[0]!;
+      const first = rows.find((r) => r.type === "entry");
+      if (to === "first" && first?.type === "entry") return focusCell({ key: first.entry.key, locale });
+      if (to === "back" && active && entryIndex.has(active.key)) return focusCell(active);
+    },
+    [rows, active, locales, entryIndex, focusCell],
   );
 
   /** Leaves a group filter: Enter/↓ to the group's first row, Esc back to the last active cell. */
@@ -137,6 +166,13 @@ export function Grid(props: {
     [entryIndex, locales, rows],
   );
 
+  // Back from a record: land on its row.
+  useEffect(() => {
+    if (initialKey && entryIndex.has(initialKey)) focusCell({ key: initialKey, locale: locales[0]! });
+    // Only on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Drop the active/editing cell if it is filtered away.
   useEffect(() => {
     if (active && !entryIndex.has(active.key)) setActive(undefined);
@@ -155,13 +191,10 @@ export function Grid(props: {
   const gridStyle: CSSProperties = { gridTemplateColumns: columns };
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto" role="grid" aria-rowcount={rows.length + 1}>
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto" role="grid" aria-rowcount={rows.length + 2}>
       <div className="min-w-fit">
-        <div
-          role="row"
-          className="sticky top-0 z-20 grid border-b border-separator bg-background-secondary/95 text-xs font-medium text-muted backdrop-blur"
-          style={gridStyle}
-        >
+        <div className="sticky top-0 z-20 border-b border-separator bg-background-secondary/95 text-xs font-medium text-muted backdrop-blur">
+        <div role="row" className="grid" style={gridStyle}>
           {flat ? (
             <SortHeader column="key" label={m["grid.full_key"]()} sort={sort ?? { column: "key", dir: "asc" }} onSort={onSort}>
               {m["grid.full_key"]()}
@@ -229,6 +262,24 @@ export function Grid(props: {
             </SortHeader>
           ))}
         </div>
+        {/* The filter row: one field per column, over all rows. */}
+        <div role="row" className="grid pb-1.5" style={gridStyle}>
+          {["key", ...locales].map((column) => {
+            const label = column === "key" ? (flat ? m["grid.full_key"]() : m["grid.key_column"]()) : column;
+            return (
+              <div key={column} role="gridcell" className={column === "key" ? "min-w-0 pr-1.5 pl-3" : "min-w-0 px-1.5"}>
+                <FilterField
+                  column={column}
+                  value={columnFilters[column] ?? ""}
+                  label={m["grid.column_filter_label"]({ column: label })}
+                  onChange={(value) => onColumnFilter(column, value)}
+                  onLeave={(to) => leaveColumnFilter(column, to)}
+                />
+              </div>
+            );
+          })}
+        </div>
+        </div>
 
         <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((item) => {
@@ -251,6 +302,7 @@ export function Grid(props: {
                     locales={locales}
                     gridStyle={gridStyle}
                     filters={groupFilters[row.path] ?? {}}
+                    fields={groupFilterFields}
                     onFilter={(column, value) => onGroupFilter(row.path, column, value)}
                     onFocusChange={(focused) => setFiltering((current) => (focused ? row.path : current === row.path ? undefined : current))}
                     onLeave={(column, to) => leaveGroupFilter(row.path, column, to)}
@@ -269,7 +321,7 @@ export function Grid(props: {
                 className="absolute inset-x-0 top-0 grid border-b border-separator hover:bg-surface-secondary/40"
                 style={{ ...style, ...gridStyle }}
               >
-                <KeyCell entryKey={entry.key} full={flat} source={entry.source} />
+                <KeyCell entryKey={entry.key} full={flat} source={entry.source} onOpen={() => onOpen(entry.key)} />
                 {locales.map((locale) => {
                   const pos = { key: entry.key, locale };
                   const isEditing = editing?.key === entry.key && editing.locale === locale;
@@ -312,6 +364,7 @@ export function Grid(props: {
                             if (next) focusCell(next);
                           }}
                           onFilterGroup={() => focusGroupFilter(entry.key, locale)}
+                          onOpen={() => onOpen(entry.key)}
                         />
                       )}
                     </div>
@@ -339,14 +392,17 @@ function GroupHeader(props: {
   gridStyle: CSSProperties;
   /** By column: "key" or a locale. */
   filters: Record<string, string>;
+  /** Shows the filter fields; when false, only those that hold a filter. */
+  fields: boolean;
   onFilter: (column: string, value: string) => void;
   onFocusChange: (focused: boolean) => void;
   onLeave: (column: string, to: "first" | "back") => void;
 }) {
-  const { path, scope, onScope, locales, gridStyle, filters, onFilter, onFocusChange, onLeave } = props;
+  const { path, scope, onScope, locales, gridStyle, filters, fields, onFilter, onFocusChange, onLeave } = props;
   const segments = path ? path.split(".") : [];
   const name = path || m["grid.root_level"]();
-  const filter = (column: string, label: string, wide: boolean) => (
+  const filter = (column: string, label: string, wide: boolean) =>
+    (fields || filters[column]) && (
     <ColumnFilter
       path={path}
       column={column}
@@ -393,6 +449,57 @@ function GroupHeader(props: {
           {filter(locale, locale, true)}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** A field of the filter row under the column headers: always open, compact. */
+function FilterField(props: {
+  column: string;
+  value: string;
+  label: string;
+  onChange: (value: string) => void;
+  onLeave: (to: "first" | "back") => void;
+}) {
+  const { column, value, label, onChange, onLeave } = props;
+  return (
+    <div className="relative flex items-center">
+      <Search className={`pointer-events-none absolute left-2 size-3.5 ${value ? "text-accent" : "text-muted/60"}`} />
+      <input
+        type="search"
+        data-column-filter={column}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            if (value) onChange("");
+            else onLeave("back");
+          } else if (e.key === "Enter" || e.key === "ArrowDown") {
+            e.preventDefault();
+            onLeave("first");
+          }
+        }}
+        placeholder={m["grid.group_filter_placeholder"]()}
+        aria-label={label}
+        title={label}
+        spellCheck={false}
+        autoComplete="off"
+        className={`h-7 w-full rounded-md border pr-6 pl-7 font-mono text-xs font-normal text-foreground outline-none placeholder:font-sans placeholder:text-muted/60 focus:border-focus focus:bg-background [&::-webkit-search-cancel-button]:hidden ${
+          value ? "border-accent bg-background" : "border-separator bg-background/60 hover:bg-background"
+        }`}
+      />
+      {value && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => onChange("")}
+          aria-label={m["grid.clear_filter"]({ column: label })}
+          className="absolute right-1 rounded px-1 text-muted hover:text-foreground"
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 }
@@ -544,14 +651,20 @@ function SortButton(props: { label: string; dir: "asc" | "desc" | undefined; onP
   );
 }
 
-function KeyCell(props: { entryKey: string; full: boolean; source: string | undefined }) {
-  const { entryKey, full, source } = props;
+function KeyCell(props: { entryKey: string; full: boolean; source: string | undefined; onOpen: () => void }) {
+  const { entryKey, full, source, onOpen } = props;
   const [copied, setCopied] = useState(false);
   return (
     <div role="rowheader" className="group flex min-w-0 items-start gap-1 px-3 py-3">
-      <span className="min-w-0 truncate font-mono text-[13px]" title={source ? `${entryKey}\n${source}` : entryKey}>
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={onOpen}
+        className="min-w-0 truncate rounded text-left font-mono text-[13px] decoration-accent/60 underline-offset-2 hover:text-accent hover:underline"
+        title={`${m["grid.open_record"]({ key: entryKey })}${source ? `\n${source}` : ""}`}
+      >
         {full ? entryKey : lastSegment(entryKey)}
-      </span>
+      </button>
       <button
         type="button"
         tabIndex={-1}
@@ -581,8 +694,9 @@ function CellView(props: {
   onEdit: () => void;
   onMove: (dir: EditorExit) => void;
   onFilterGroup: () => void;
+  onOpen: () => void;
 }) {
-  const { pos, cell, baseVariables, mismatch, tabbable, onFocus, onEdit, onMove, onFilterGroup } = props;
+  const { pos, cell, baseVariables, mismatch, tabbable, onFocus, onEdit, onMove, onFilterGroup, onOpen } = props;
 
   const onKeyDown = (e: KeyboardEvent) => {
     const moves: Record<string, EditorExit> = { ArrowDown: "down", ArrowUp: "up", ArrowLeft: "left", ArrowRight: "right" };
@@ -590,6 +704,9 @@ function CellView(props: {
     if (dir) {
       e.preventDefault();
       onMove(dir);
+    } else if (e.key === "Enter" && e.altKey) {
+      e.preventDefault();
+      onOpen();
     } else if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
       onEdit();
