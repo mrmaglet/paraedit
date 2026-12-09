@@ -29,5 +29,13 @@ jobs:
             curl -sf http://localhost:4747/api/catalog > catalog.json && break
             sleep 1
           done
-          node -e 'const c = require("./catalog.json"); if (c.entries.length !== 11) throw new Error("unexpected catalog"); console.log("catalog ok:", c.entries.length, "keys")'
+          # sv is the base locale and has every key, so count its keys instead of hardcoding a number.
+          node -e '
+            const { $schema, ...messages } = require("./example/messages/sv.json");
+            const count = (v) => typeof v === "string" || Array.isArray(v) ? 1 : Object.values(v).reduce((n, x) => n + count(x), 0);
+            const expected = count(messages);
+            const actual = require("./catalog.json").entries.length;
+            if (actual !== expected) throw new Error(`unexpected catalog: ${actual} keys, expected ${expected}`);
+            console.log("catalog ok:", actual, "keys");
+          '
           curl -sf http://localhost:4747/ | grep -q '<div id="root">'
