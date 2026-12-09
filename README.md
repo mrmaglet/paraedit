@@ -1,45 +1,14 @@
 # paraedit
 
-A local web GUI for editing [Paraglide JS](https://inlang.com/m/gerre34r/library-inlang-paraglideJs) translations, so you don't have to edit `messages/*.json` by hand.
+**Edit your [Paraglide JS](https://inlang.com/m/gerre34r/library-inlang-paraglideJs) translations in a table instead of in JSON.**
 
-Run it in your project, and it opens a fast, searchable table with one row per key and one column per language. Edits are written straight back to your message files.
+paraedit is a web GUI that runs locally in your project. Every key is a row, every language is a column, and edits are saved straight to your message files. No account, no cloud, nothing to deploy.
 
-- **Find things fast.** A namespace tree and breadcrumbs follow the nesting in your JSON, and search understands key paths: `exempel.admin` shows everything under `exempel.admin`, at any depth.
-- **See what's missing.** Filter on missing or empty translations, or on *warnings*: a translation whose `{variables}` differ from the base language, a plural that lacks a form its language needs, a message without an "otherwise" case, or a formatter Paraglide doesn't know.
-- **Plurals, ordinals and select, without reading the docs.** *Vary…* turns a text into cases by count (1 item / 3 items), by rank (1st, 2nd, 3rd), by value (per kilo / per litre) or by exact number (0 → "Your cart is empty"). Every language gets the plural forms its grammar has, shown with example numbers (`few · 2, 3, 4…` in Polish).
-- **Numbers, prices, units and dates.** Click a `{placeholder}` to show it as a price, a measure, a percentage, a date, a time or a relative time ("tomorrow"), with the result for every language as you choose, and the syntax that goes in the file.
-- **Live preview.** Each key's variables get a test value (a stepper for counts, a list for select values, a date picker for dates) and every language shows the text Paraglide would render, with the case it picked highlighted.
-- **Sort and page.** Click a column header to sort by key or by a language's text. Show all rows (the default) or 1000, 500, 100, 50 or 20 per page.
-- **Link files anywhere.** The *Files* dialog shows which JSON files are linked, suggests message files it finds in the project, creates missing ones, and adds or removes languages.
-- **Edit like a spreadsheet.** Click a cell and type. <kbd>Enter</kbd> saves and moves down (through a message's cases first), <kbd>Tab</kbd> moves to the next language, <kbd>Esc</kbd> cancels. Typing `{` suggests the key's variables. <kbd>Alt</kbd>+<kbd>Enter</kbd> opens the key as a form, with the variables, cases and previews.
-- **Stays in sync.** When the files change on disk (git pull, your editor, Paraglide tooling), the table reloads by itself.
-- **Leaves your files alone.** Only the messages you changed are rewritten. Order, nesting and everything else are kept, and if your project uses Prettier, the changed files are formatted with your Prettier config.
+![The paraedit table: one row per key, one column per language, with a missing German text highlighted](docs/screenshots/table.png)
 
-It is a dev tool: no accounts, no review workflow, no server to deploy.
+## Quick start
 
-## Requirements
-
-- Node.js 22 or later (or Bun)
-- A Paraglide / inlang project: a `project.inlang/settings.json` using `@inlang/plugin-message-format`
-- Network access the first time a project loads: inlang loads the plugins listed in `settings.json` from jsDelivr
-
-## Install
-
-Run it without installing:
-
-```sh
-npx paraedit
-# or
-bunx paraedit
-```
-
-Or add it to your project as a dev dependency:
-
-```sh
-npm i -D paraedit        # or: bun add -d paraedit
-```
-
-For the latest build from GitHub, use the prebuilt `dist` branch. It needs no build step at install:
+You need Node.js 22 or later and a project that already uses Paraglide. Install from GitHub (prebuilt, no build step):
 
 ```sh
 npm i -D github:mrmaglet/paraedit#dist
@@ -47,94 +16,127 @@ npm i -D github:mrmaglet/paraedit#dist
 bun add -d github:mrmaglet/paraedit#dist
 ```
 
-Then add a script such as `"translations": "paraedit"` to your `package.json`.
+Add a script to your `package.json`:
 
-## Usage
-
-Run `paraedit` from your project root (or any folder above `project.inlang`).
-
-paraedit looks for a `*.inlang` folder in the current directory and up to four levels below it (skipping `node_modules`, `.git`, `dist` and similar). Then it starts a server on `http://localhost:4747` and opens your browser.
-
-```
-paraedit [--project <path>] [--port <number>] [--no-open]
-
-  -p, --project <path>  The project.inlang folder (or a folder containing it)
-      --port <number>   Port to listen on (default 4747; the next free one if taken)
-      --no-open         Don't open the browser
-  -h, --help            Show help
-  -v, --version         Show version
+```json
+"scripts": {
+  "translations": "paraedit"
+}
 ```
 
-The server listens on `127.0.0.1` only, and refuses requests whose `Host` or `Origin` isn't localhost.
+Run it, and your browser opens at `http://localhost:4747`:
 
-### Searching
+```sh
+npm run translations
+```
 
-Terms are separated by spaces, and all of them must match. Matching ignores case.
+> **Coming soon to npm:** `npm i -D paraedit`, or `npx paraedit` without installing.
 
-| Query | Matches |
+## Configuration
+
+paraedit has no config file of its own. It reads the same `project.inlang/settings.json` as Paraglide, so a standard setup works as it is.
+
+### Your files are somewhere else
+
+paraedit follows the `pathPattern` in your settings, whatever the files and folders are called:
+
+```jsonc
+// project.inlang/settings.json
+{
+  "baseLocale": "en",
+  "locales": ["en", "sv", "de"],
+  "modules": [
+    "https://cdn.jsdelivr.net/npm/@inlang/plugin-message-format@4/dist/index.js"
+  ],
+  "plugin.inlang.messageFormat": {
+    "pathPattern": "./src/i18n/{locale}.json"
+  }
+}
+```
+
+| Your files | `pathPattern` |
 | --- | --- |
-| `checkout` | keys or texts (in the visible languages) containing "checkout" |
-| `exempel.admin` | keys with the segments `exempel.admin`, e.g. `exempel.admin.users.title` (also `exempel.administration.*`) |
-| `exempel.admin.` | only keys below `exempel.admin` |
-| `admin.users invite` | keys under `…admin.users…` that also contain "invite" in the key or text |
+| `messages/en.json` (the usual place) | `"./messages/{locale}.json"` |
+| `src/i18n/en.json` | `"./src/i18n/{locale}.json"` |
+| `locales/en/common.json` | `"./locales/{locale}/common.json"` |
+| Outside the project folder | `"../shared/messages/{locale}.json"` |
+| In several places | `["./messages/{locale}.json", "./locales/{locale}/emails.json"]` |
 
-When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. A folder shows the keys of its subfolders too; turn off *Show keys from subfolders* above the tree to see only the keys directly in it. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
+Paths are relative to the folder that contains `project.inlang`. The files must be in the format of inlang's `plugin-message-format`.
 
-### Message files
+You can also do this in the GUI. **Files** shows what is linked, suggests message files it finds in your project, and adds or removes languages:
 
-Each language has its own JSON file. Where the files are is set by a *path pattern* in `project.inlang/settings.json` (`plugin.inlang.messageFormat.pathPattern`), in which `{locale}` stands for the language code:
+![The Files dialog, with linked files per language and a suggested file to link](docs/screenshots/files.png)
 
-| Pattern | Files |
+### Your inlang project is somewhere else
+
+paraedit finds any `*.inlang` folder in the current folder or up to four levels below. If there are several, as in a monorepo, point to the one you want:
+
+```sh
+npm run translations -- --project apps/web/project.inlang
+```
+
+| Option | |
 | --- | --- |
-| `./messages/{locale}.json` | `messages/sv.json`, `messages/en.json`, … |
-| `./src/lib/i18n/{locale}.json` | `src/lib/i18n/sv.json`, … |
-| `./locales/{locale}/common.json` | `locales/sv/common.json`, … |
+| `-p`, `--project <path>` | The inlang project folder to open |
+| `--port <number>` | Port to use (default 4747, or the next free one) |
+| `--no-open` | Don't open the browser |
 
-The file name (or a folder in the path) must be the language code exactly as it is in `locales`, e.g. `sv`, `en`, `en-US` or `pt-BR`. A pattern contains `{locale}` once and ends in `.json`, and it is relative to the folder that holds `project.inlang`.
+## Features
 
-Open **Files** in the header (or click the file count in the footer) to:
+| | |
+| --- | --- |
+| **Table editing** | Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> goes to the next language. |
+| **Full-page editing** | Open a key with <kbd>Alt</kbd>+<kbd>Enter</kbd> to see all its languages, variables and previews on one page. |
+| **Sort** | By key or by any language, within folders or as one flat list. Drag columns to reorder them. |
+| **Filter** | Per column, per folder, or only keys with missing translations or warnings. |
+| **Search** | Keys and texts together, or precisely: `shop.cart`, `sv:konto`, `de:!` (missing in German). |
+| **Folder tree** | Follows the nesting in your JSON and counts the gaps and warnings in each folder. |
+| **Warnings** | Catches variables that differ from the base language, missing plural forms and unknown formatters. |
+| **Plurals and variants** | Vary a text by count, rank, value or exact number. Each language gets the plural forms it needs. |
+| **Formatting** | Show a variable as a price, measure, percentage, date or relative time without learning the syntax. |
+| **Live preview** | Change a test value and see the resulting text in every language. |
+| **Live reload** | Picks up changes from git or your editor. |
+| **Small diffs** | Keeps the order and nesting of your files, and uses your Prettier config if you have one. |
+| **Shareable views** | Search, sort and filters are kept in the URL. |
+| **Light and dark** | Follows your system. The interface is in English and Swedish. |
 
-- see every linked file per language, with its number of keys, and create the ones that are missing;
-- link more files by typing a pattern (you see which files it will read) or by picking one of the suggestions paraedit finds in your project (files named after a language, or files in folders named after one);
-- add a language, which creates an empty file for it in every linked location, or remove one (its files stay on disk).
+The [guide](docs/guide.md) covers search, message syntax and variants in detail.
 
-The changes are written to `settings.json`, so Paraglide uses the same files.
+## Screenshots
 
-You can link several patterns. inlang itself merges them and, when it saves, writes every key of a language to each of that language's files, so paraedit reads and saves each pattern on its own instead: a key is saved back to the file it came from, and new translations go to the file that has the key in another language. Paraglide still merges all of them when it compiles, so keep each key in one place; paraedit warns when a key is in more than one.
+### Full page: one key, every language
 
-### Message syntax
+With `count` set to 3, English uses its general form and Polish its "few" form.
 
-Cells show and take Paraglide's message syntax, just as it appears in the JSON files, highlighted as you type:
+![A key opened as a full page, with English and Polish plural forms and a preview](docs/screenshots/form.png)
 
-- `Hello {name}` – `{name}` is a variable; Paraglide fills it in at runtime.
-- `{price: number style=currency currency=SEK}` – a variable with a formatter and its options. Paraglide compiles `number` (also `style=percent`, `style=unit unit=kilogram`, decimals, notation…), `datetime` (`dateStyle`, `timeStyle`, …), `date`, `time`, `relativetime` (`unit=day`, `numeric=auto`) and `plural`. Write `|two words|` for a value with spaces and `$name` for another variable.
-- `{#link}terms{/link}`, `{#br/}` – markup, for Paraglide's `parts()` API.
-- `\{` and `\}` are literal braces, `\\` is a literal backslash.
+### Sort and filter
 
-A variable that the base language doesn't have is flagged, and so is one that the base language has but the translation is missing. You don't have to type formatters: click a placeholder under a field in the form and pick how it is shown.
+![Keys filtered on "account" and sorted by the English text](docs/screenshots/sort-filter.png)
 
-### Variants
+### Find what's missing
 
-A message with variants has a text per *case*, as in the JSON files (`"declarations"`, `"selectors"`, `"match"`). paraedit shows the cases in words: `one · 1, 21, 31…` for a plural form with example numbers, `count = 0` for an exact number, `unit = kg` for a value, and *Otherwise* for the fallback (`*`).
+![Only the keys that lack a translation, with the gaps highlighted](docs/screenshots/missing.png)
 
-- In the table, click a case to edit its text; <kbd>Enter</kbd> goes on to the next case.
-- In the form, add the plural forms a language is missing, an exact number or a value with one click, remove a case, or stop varying on a variable. *Vary…* adds variation to every language at once; *Remove variation* keeps only the "otherwise" text.
-- A missing translation starts from the base language's cases, adapted to the language's plural forms.
-- Variables are shared by all languages of a key. paraedit declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes derived ones that nothing uses any more.
-- Sorting a language column sorts messages with variants by their "otherwise" text: the message's normal sentence, which every message has.
+### Prices, dates and units
 
-### Interface language
+![Formatting a variable as a price, with the result in four languages](docs/screenshots/format.png)
 
-paraedit's own interface is in English and Swedish. By default it follows your browser's language. The globe menu in the bottom-right corner switches language, and the browser remembers the choice.
+### Plurals for every language
 
-The interface is itself translated with Paraglide JS (`project.inlang/` and `messages/*.json` in this repo). So if you run paraedit in a clone of this repo, it opens its own translations. To add a language, add it to `locales` in `project.inlang/settings.json`, fill in the new column, and open a pull request.
+![The Vary dialog, showing which plural forms each language gets](docs/screenshots/vary.png)
 
-## Limitations (v0.1)
+### Dark mode
 
-- Expressions with a literal instead of a variable (`{|text| :fn}`), which other inlang plugins can create, are read-only: the message-format plugin can't write them.
-- You can't add, rename or delete keys. paraedit edits translations of keys that exist in at least one language.
-- Only the message-format plugin's `pathPattern` files are watched for changes. Other plugins can be read and written, but changes made to their files outside paraedit aren't picked up automatically.
-- Loading and saving go through `@inlang/sdk`, which writes its own helper files inside `project.inlang/` (`cache/`, `.lix/`, a `.gitignore` that ignores them, …), just like Paraglide's own tooling.
+![The table in dark mode](docs/screenshots/table-dark.png)
+
+## Good to know
+
+- You can't add, rename or delete keys yet. paraedit edits keys that exist in at least one language.
+- The first start needs internet access, because inlang downloads the plugins listed in `settings.json`.
+- The server only listens on `127.0.0.1`, so it can't be reached from other machines.
+- inlang writes some helper files inside `project.inlang/`, just as it does when you use Paraglide.
 
 ## Development
 
@@ -156,4 +158,4 @@ The runtime is plain Node (`node:http`, `node:fs`) with `@inlang/sdk` as its onl
 
 ## License
 
-MIT
+[MIT](LICENSE)
