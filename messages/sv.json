@@ -96,7 +96,6 @@
   "pages": {
     "size_label": "Rader per sida",
     "show_group_fields": "Visa gruppernas filterfält",
-    "hide_group_fields": "Dölj gruppernas filterfält",
     "group_fields_hint": "Filterfälten i varje grupprad. Ett fält med ett filter syns alltid.",
     "all": "Alla",
     "range": "{from}–{to} av {total}",

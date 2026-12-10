@@ -74,6 +74,26 @@ body {
   align-self: center;
 }
 
+/* View settings: grey instead of the accent. Off is an outline and on is filled,
+   as the default off track all but vanishes against the page. */
+.setting-switch {
+  --switch-control-bg: transparent;
+  --switch-control-bg-hover: color-mix(in oklab, var(--muted), transparent 85%);
+  --switch-control-bg-checked: var(--muted);
+  --switch-control-bg-checked-hover: color-mix(in oklab, var(--muted), var(--foreground) 20%);
+}
+/* Not a box-shadow, which is the focus ring, nor a border, which would move the thumb. */
+.setting-switch .switch__control::before {
+  content: "";
+  @apply pointer-events-none absolute inset-0 rounded-[inherit] border border-muted;
+}
+.setting-switch .switch__thumb {
+  @apply bg-muted shadow-none;
+}
+.setting-switch[data-selected="true"] .switch__thumb {
+  @apply bg-background;
+}
+
 /* Button labels: centre the capitals, not the font's line box, in which system
    fonts such as Noto Sans sit a pixel or two high. (Ignored where unsupported.) */
 .btn-label {

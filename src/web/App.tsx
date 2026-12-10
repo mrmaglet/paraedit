@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Breadcrumbs, Button, Kbd, SearchField, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import {
   buildTree,
@@ -26,6 +27,7 @@ import { LanguageMenu } from "./components/LanguageMenu.tsx";
 import { FilesDialog } from "./components/FilesDialog.tsx";
 import { Flag } from "./components/Flag.tsx";
 import { Pager } from "./components/Pager.tsx";
+import { SettingSwitch } from "./components/SettingSwitch.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
 import { Folder, KeyPanelView, PanelLeft, Plus, TableView } from "./components/icons.tsx";
@@ -307,6 +309,31 @@ export function App() {
     if (at !== -1 && target !== page) setView({ page: target });
   }, [reveal, units, view.size, page, setView]);
 
+  const sidebarRef = useRef<HTMLElement>(null);
+  const showSidebarRef = useRef<HTMLButtonElement>(null);
+  const hideSidebarRef = useRef<HTMLButtonElement>(null);
+  /** The button is in the panel while it is open, else in the toolbar. Focus that would be lost moves to the other one. */
+  const toggleSidebar = () => {
+    const focused = document.activeElement;
+    const move = sidebarOpen ? sidebarRef.current?.contains(focused) : focused !== null && focused === showSidebarRef.current;
+    flushSync(() => setSidebarOpen(!sidebarOpen));
+    // Without scrolling: the panel is still sliding in.
+    if (move) (sidebarOpen ? showSidebarRef : hideSidebarRef).current?.focus({ preventScroll: true });
+  };
+
+  // Ctrl/Cmd+B shows or hides the navigation panel. Caught on the way down: the search fields keep their key presses.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "b" || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest("[role=dialog], [role=alertdialog], [role=menu]")) return;
+      e.preventDefault();
+      // Narrow windows have no panel to toggle.
+      if (!e.repeat && sidebarRef.current?.getClientRects().length) toggleSidebar();
+    };
+    addEventListener("keydown", onKey, true);
+    return () => removeEventListener("keydown", onKey, true);
+  }, [sidebarOpen]);
+
   // "/" or Ctrl/Cmd+K focuses the search field, N adds a key (next to the one focused in the table).
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -516,6 +543,7 @@ export function App() {
             width and is aligned right: it slides out to the left instead of being squeezed. */}
         <aside
           id="sidebar"
+          ref={sidebarRef}
           inert={!sidebarOpen}
           className={`hidden shrink-0 justify-end overflow-clip transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex ${sidebarOpen ? "w-64" : "w-0"}`}
         >
@@ -528,23 +556,29 @@ export function App() {
               recursive={view.recursive}
               onRecursive={(recursive) => browse({ recursive })}
               onAdd={addIn}
+              onHide={toggleSidebar}
+              hideRef={hideSidebarRef}
             />
           </div>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-4 py-2">
-            <button
-              type="button"
-              aria-expanded={sidebarOpen}
-              aria-controls="sidebar"
-              aria-label={m["tree.label"]()}
-              title={sidebarOpen ? m["tree.hide_panel"]() : m["tree.show_panel"]()}
-              className="-mx-1 hidden size-7 shrink-0 place-items-center rounded text-muted hover:bg-default hover:text-foreground md:grid"
-              onClick={() => setSidebarOpen(!sidebarOpen)}
-            >
-              <PanelLeft className="size-4" />
-            </button>
+            {!sidebarOpen && (
+              <button
+                ref={showSidebarRef}
+                type="button"
+                aria-expanded={false}
+                aria-controls="sidebar"
+                aria-keyshortcuts="Control+B Meta+B"
+                aria-label={m["tree.show_panel"]()}
+                title={`${m["tree.show_panel"]()} (Ctrl+B)`}
+                className="-mx-1 hidden size-7 shrink-0 place-items-center rounded text-muted hover:bg-default hover:text-foreground md:grid"
+                onClick={toggleSidebar}
+              >
+                <PanelLeft className="size-4" />
+              </button>
+            )}
             <ToggleButtonGroup
               aria-label={m["toolbar.view_label"]()}
               selectionMode="single"
@@ -736,15 +770,12 @@ export function App() {
               onPage={(next) => setView({ page: next })}
             >
               {view.grouped && (
-                <button
-                  type="button"
-                  aria-pressed={groupFields}
-                  onClick={() => setGroupFields(!groupFields)}
-                  title={m["pages.group_fields_hint"]()}
-                  className="rounded px-1.5 py-0.5 text-muted hover:bg-default hover:text-foreground"
-                >
-                  {groupFields ? m["pages.hide_group_fields"]() : m["pages.show_group_fields"]()}
-                </button>
+                <SettingSwitch
+                  label={m["pages.show_group_fields"]()}
+                  hint={m["pages.group_fields_hint"]()}
+                  isSelected={groupFields}
+                  onChange={setGroupFields}
+                />
               )}
             </Pager>
           )}

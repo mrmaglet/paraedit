@@ -96,7 +96,6 @@
   "pages": {
     "size_label": "Rows per page",
     "show_group_fields": "Show group filter fields",
-    "hide_group_fields": "Hide group filter fields",
     "group_fields_hint": "The filter fields in each group row. A field holding a filter always shows.",
     "all": "All",
     "range": "{from}–{to} of {total}",

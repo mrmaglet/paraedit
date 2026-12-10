@@ -28,7 +28,7 @@ Terms are separated by spaces, and all of them must match. Matching ignores case
 | `-draft` | excludes what matches "draft" |
 | `"log in"` | several words as one term |
 
-When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. A folder shows the keys of its subfolders too; turn off *Show keys from subfolders* above the tree to see only the keys directly in it. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
+When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. A folder shows the keys of its subfolders too; turn off *Show keys from subfolders* below the tree to see only the keys directly in it. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field, and <kbd>Ctrl</kbd>+<kbd>B</kbd> to hide or show the navigation panel. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
 
 ## Adding keys
 

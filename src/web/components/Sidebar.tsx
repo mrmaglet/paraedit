@@ -1,8 +1,9 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { Label, SearchField, Switch, Tooltip } from "@heroui/react";
+import { useDeferredValue, useEffect, useMemo, useState, type Ref } from "react";
+import { SearchField, Tooltip } from "@heroui/react";
 import { filterTree, type TreeNode } from "../../shared/filter.ts";
-import { ChevronRight, Folder, Plus } from "./icons.tsx";
+import { ChevronRight, Folder, PanelLeft, Plus } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
+import { SettingSwitch } from "./SettingSwitch.tsx";
 import { m } from "../i18n.ts";
 
 /** Namespace tree from the JSON structure. Selecting a node scopes the table to it, with or without its subfolders. */
@@ -16,8 +17,11 @@ export function Sidebar(props: {
   onRecursive: (recursive: boolean) => void;
   /** Starts a new key in a folder ("" is the root level). */
   onAdd: (path: string) => void;
+  /** Hides the whole panel. */
+  onHide: () => void;
+  hideRef: Ref<HTMLButtonElement>;
 }) {
-  const { scope, onScope, locales, recursive, onRecursive, onAdd } = props;
+  const { scope, onScope, locales, recursive, onRecursive, onAdd, onHide, hideRef } = props;
   // Without folders in folders there is nothing to choose.
   const nested = props.tree.children.some((child) => child.children.length > 0);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -47,7 +51,22 @@ export function Sidebar(props: {
 
   return (
     <nav aria-label={m["tree.label"]()} className="flex h-full flex-col overflow-hidden">
-      <div className="px-3 pt-3 pb-2 text-xs font-medium tracking-wide text-muted uppercase">{m["tree.heading"]()}</div>
+      <div className="flex items-center justify-between py-2 pr-2 pl-3">
+        <span className="text-xs font-medium tracking-wide text-muted uppercase">{m["tree.heading"]()}</span>
+        <button
+          ref={hideRef}
+          type="button"
+          aria-expanded
+          aria-controls="sidebar"
+          aria-keyshortcuts="Control+B Meta+B"
+          aria-label={m["tree.hide_panel"]()}
+          title={`${m["tree.hide_panel"]()} (Ctrl+B)`}
+          className="grid size-7 shrink-0 place-items-center rounded text-muted hover:bg-default hover:text-foreground"
+          onClick={onHide}
+        >
+          <PanelLeft className="size-4" />
+        </button>
+      </div>
       <div className="px-2 pb-2">
         <SearchField aria-label={m["tree.filter_label"]()} value={filterText} onChange={setFilterText} className="w-full">
           <SearchField.Group className="h-8">
@@ -57,16 +76,6 @@ export function Sidebar(props: {
           </SearchField.Group>
         </SearchField>
       </div>
-      {nested && (
-        <Switch size="sm" isSelected={recursive} onChange={onRecursive} className="w-full px-3 pb-2">
-          <Switch.Content className="w-full justify-between gap-2">
-            <Label className="text-xs font-normal text-muted">{m["tree.include_subfolders"]()}</Label>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-          </Switch.Content>
-        </Switch>
-      )}
       <ul role="tree" className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3 text-sm">
         <Row
           label={m["tree.all_keys"]()}
@@ -98,6 +107,11 @@ export function Sidebar(props: {
         ))}
         {deferred.trim() && tree.children.length === 0 && <li className="px-3 py-2 text-xs text-muted">{m["tree.no_folders"]()}</li>}
       </ul>
+      {nested && (
+        <div className="border-t border-separator px-3 py-2">
+          <SettingSwitch wide label={m["tree.include_subfolders"]()} isSelected={recursive} onChange={onRecursive} />
+        </div>
+      )}
     </nav>
   );
 }
