@@ -347,7 +347,6 @@
     "need_number": "Write a whole number, e.g. 0."
   },
   "vars": {
-    "heading": "Variables",
     "none": "No variables. Type {brace} in a text to add one.",
     "test": "Test value for {name}",
     "type_text": "text",
@@ -360,13 +359,14 @@
     "derived_exact": "{input}, compared exactly",
     "derived_other": "{expression}",
     "derived_hint": "Paraedit creates and removes these when you vary the text.",
-    "code": "In code",
-    "copy": "Copy",
-    "copied": "Copied",
-    "preview_hint": "Change the test values to see every language's text below."
+    "code": "Code",
+    "code_and_derived": "Code and derived variables",
+    "copy": "Copy code",
+    "copied": "Copied"
   },
   "preview": {
     "label": "Preview",
+    "hint": "Change the test values to see the result in every language below. Your texts are not changed.",
     "no_match": "No case matches: Paraglide shows the key."
   },
   "problem": {

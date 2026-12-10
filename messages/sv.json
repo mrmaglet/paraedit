@@ -347,7 +347,6 @@
     "need_number": "Skriv ett heltal, t.ex. 0."
   },
   "vars": {
-    "heading": "Variabler",
     "none": "Inga variabler. Skriv {brace} i en text för att lägga till en.",
     "test": "Testvärde för {name}",
     "type_text": "text",
@@ -360,13 +359,14 @@
     "derived_exact": "{input}, jämförs exakt",
     "derived_other": "{expression}",
     "derived_hint": "Paraedit skapar och tar bort dessa när du varierar texten.",
-    "code": "I koden",
-    "copy": "Kopiera",
-    "copied": "Kopierat",
-    "preview_hint": "Ändra testvärdena för att se varje språks text nedan."
+    "code": "Kod",
+    "code_and_derived": "Kod och härledda variabler",
+    "copy": "Kopiera kod",
+    "copied": "Kopierat"
   },
   "preview": {
     "label": "Förhandsvisning",
+    "hint": "Ändra testvärdena för att se resultatet i varje språk nedan. Dina texter ändras inte.",
     "no_match": "Inget fall passar: Paraglide visar nyckeln."
   },
   "problem": {

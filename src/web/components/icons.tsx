@@ -76,6 +76,14 @@ export const Search = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+/** Marks everything that belongs to the preview: the test values, and the result under each text. */
+export const Eye = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
 export const ArrowLeft = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <path d="m12 19-7-7 7-7" />

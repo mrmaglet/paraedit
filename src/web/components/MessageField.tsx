@@ -22,7 +22,7 @@ import { PatternEditor } from "./PatternEditor.tsx";
 import { FormatEditor, inputClass } from "./FormatEditor.tsx";
 import { MatchLabel, examplesText, problemText, selectorText } from "./Variants.tsx";
 import { Flag } from "./Flag.tsx";
-import { Check, Lock, Warning } from "./icons.tsx";
+import { Check, Eye, Lock, Warning } from "./icons.tsx";
 
 /** A cell as the message it is. */
 export function cellDraft(cell: Cell): MessageDraft {
@@ -695,13 +695,14 @@ function PlaceholderChip(props: {
   );
 }
 
-/** "→ You have 3 items in your cart.", with the values put in highlighted. */
+/** "👁 Preview  You have 3 items in your cart.", with the values put in highlighted. The eye and the label share the panel's blue, the box is grey. */
 export function PreviewLine(props: { preview: ReturnType<typeof evaluate>; compact?: boolean }) {
   const { preview, compact } = props;
   return (
-    <div className={`flex items-baseline gap-1.5 text-sm ${compact ? "" : "mt-1.5"}`}>
-      <span className="shrink-0 text-xs text-muted" title={m["preview.label"]()}>
-        →
+    <div className={`flex items-baseline gap-2.5 rounded-md border border-separator bg-surface-secondary/50 px-2.5 py-1.5 text-sm ${compact ? "" : "mt-1.5"}`}>
+      <span className="inline-flex shrink-0 items-baseline gap-1 text-xs font-medium text-accent-soft-foreground">
+        <Eye className="size-3.5 self-center" />
+        {m["preview.label"]()}
       </span>
       {preview.variant === undefined ? (
         <span className="text-xs text-warning">{m["preview.no_match"]()}</span>

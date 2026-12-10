@@ -1,16 +1,18 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Declaration } from "../../shared/types.ts";
 import { expressionToText, selectorInfo } from "../../shared/message.ts";
 import { m } from "../i18n.ts";
+import { useStoredFlag } from "../state.ts";
 import { codeSnippet, type VariableInfo } from "../variables.ts";
-import { Check, Copy } from "./icons.tsx";
+import { Check, ChevronDown, Copy, Eye } from "./icons.tsx";
 import { inputClass } from "./FormatEditor.tsx";
 
 /**
- * The key's variables, with a test value each that drives every language's
- * preview: a stepper for counts (so plural forms can be clicked through), a
- * list for select values, a date picker for dates. Below: derived variables
- * in words, and how the app calls the message.
+ * The preview's controls: a test value for each of the key's variables, which
+ * drives the preview under every language (see PreviewLine, which shares its
+ * icon and colour): a stepper for counts (so plural forms can be clicked
+ * through), a list for select values, a date picker for dates. Apart from it,
+ * folded: how the app calls the message, and derived variables in words.
  */
 export function VariablesPanel(props: {
   entryKey: string;
@@ -22,42 +24,63 @@ export function VariablesPanel(props: {
   const { entryKey, variables, declarations, values, onValue } = props;
   const derived = declarations.filter((d) => d.type === "local-variable");
   const code = codeSnippet(entryKey, values, variables);
+  const [codeOpen, setCodeOpen] = useStoredFlag("code-open", false);
+  const headingId = useId();
+  const codeId = useId();
 
   if (variables.length === 0) {
     return <p className="rounded-lg border border-dashed border-separator px-3 py-2 text-xs text-muted">{m["vars.none"]({ brace: "{" })}</p>;
   }
 
   return (
-    <div className="rounded-lg border border-separator bg-surface-secondary/50 px-3 py-2.5 text-sm">
-      <div className="mb-2 flex items-baseline gap-2">
-        <span className="text-xs font-medium tracking-wide text-muted uppercase">{m["vars.heading"]()}</span>
-        <span className="text-xs text-muted">{m["vars.preview_hint"]()}</span>
-      </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-2">
-        {variables.map((v) => (
-          <div key={v.name} className="flex items-center gap-2">
-            <span className="var-token">{`{${v.name}}`}</span>
-            <span className="text-xs text-muted">{typeLabel(v)}</span>
-            <TestValue info={v} value={values[v.name]} onValue={(value) => onValue(v.name, value)} />
-          </div>
-        ))}
-      </div>
-      {derived.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" title={m["vars.derived_hint"]()}>
-          <span>{m["vars.derived"]()}</span>
-          {derived.map((d) => (
-            <span key={d.name} title={`local ${d.name} = ${d.type === "local-variable" ? expressionToText(d.value) : ""}`}>
-              <span className="font-mono text-foreground/80">{d.name}</span> = {derivedText(d, declarations)}
-            </span>
+    <div className="flex flex-col gap-2 text-sm">
+      <section aria-labelledby={headingId} className="preview-surface rounded-lg border px-3 py-3">
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 id={headingId} className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-soft-foreground">
+            <Eye className="size-4" />
+            {m["preview.label"]()}
+          </h2>
+          <p className="text-xs text-muted">{m["preview.hint"]()}</p>
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-2">
+          {variables.map((v) => (
+            <div key={v.name} className="flex items-center gap-2">
+              <span className="var-token">{`{${v.name}}`}</span>
+              <span className="text-xs text-muted">{typeLabel(v)}</span>
+              <TestValue info={v} value={values[v.name]} onValue={(value) => onValue(v.name, value)} />
+            </div>
           ))}
         </div>
-      )}
-      <div className="mt-2 flex items-center gap-2 text-xs">
-        <span className="text-muted">{m["vars.code"]()}</span>
-        <code className="min-w-0 truncate rounded bg-background px-1.5 py-0.5 font-mono" title={code}>
-          {code}
-        </code>
-        <CopyButton text={code} />
+      </section>
+
+      <div className="text-xs">
+        {/* Copy sits beside the toggle, so the code can be copied without unfolding it. */}
+        <div className="flex items-center justify-between gap-2 px-1">
+          <button
+            type="button"
+            aria-expanded={codeOpen}
+            aria-controls={codeId}
+            onClick={() => setCodeOpen(!codeOpen)}
+            className="inline-flex items-center gap-1 rounded py-0.5 pr-1 text-muted hover:text-foreground"
+          >
+            <ChevronDown className={`size-3.5 transition-transform ${codeOpen ? "" : "-rotate-90"}`} />
+            {derived.length > 0 ? m["vars.code_and_derived"]() : m["vars.code"]()}
+          </button>
+          <CopyButton text={code} />
+        </div>
+        <div id={codeId} hidden={!codeOpen} className="mt-1.5 space-y-2 rounded-lg border border-separator px-3 py-2">
+          <code className="block font-mono break-words">{code}</code>
+          {derived.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted" title={m["vars.derived_hint"]()}>
+              <span>{m["vars.derived"]()}</span>
+              {derived.map((d) => (
+                <span key={d.name} title={`local ${d.name} = ${d.type === "local-variable" ? expressionToText(d.value) : ""}`}>
+                  <span className="font-mono text-foreground/80">{d.name}</span> = {derivedText(d, declarations)}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

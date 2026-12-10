@@ -30,6 +30,10 @@ body {
 .error-token {
   @apply rounded bg-danger-soft px-0.5 text-danger underline decoration-wavy;
 }
+/* The preview: the panel with the test values, and the result under each text. */
+.preview-surface {
+  @apply border-accent/25 bg-accent-soft/30;
+}
 /* The value put in for a placeholder in a preview. */
 .preview-value {
   @apply rounded-sm bg-accent-soft/60 px-0.5 text-accent-soft-foreground;
