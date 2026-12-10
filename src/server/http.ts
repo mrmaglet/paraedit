@@ -198,7 +198,7 @@ function isLocalRequest(req: http.IncomingMessage): boolean {
 function serveStatic(webDir: string | undefined, pathname: string, res: http.ServerResponse): void {
   if (!webDir || !fs.existsSync(path.join(webDir, "index.html"))) {
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-    res.end("paraedit: the UI is not built. Run `bun run build`, or `bun run dev` for development.\n");
+    res.end("paraglide-editor: the UI is not built. Run `bun run build`, or `bun run dev` for development.\n");
     return;
   }
   const requested = path.normalize(path.join(webDir, decodeURIComponent(pathname)));

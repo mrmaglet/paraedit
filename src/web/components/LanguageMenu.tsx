@@ -3,7 +3,7 @@ import { getLocale, languageName, locales, m, setLocale, type Locale } from "../
 import { Check, Globe } from "./icons.tsx";
 
 /**
- * Picks paraedit's own UI language. The choice is stored in localStorage;
+ * Picks paraglide-editor's own UI language. The choice is stored in localStorage;
  * without one, the browser's language is used, falling back to English.
  * setLocale reloads the page; the view survives because it lives in the URL.
  */

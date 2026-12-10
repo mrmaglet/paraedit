@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "paraedit",
+      "name": "paraglide-editor",
       "dependencies": {
         "@inlang/sdk": "^4.3.2",
       },

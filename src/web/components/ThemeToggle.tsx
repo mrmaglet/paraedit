@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { m } from "../i18n.ts";
 import { Moon, Sun } from "./icons.tsx";
 
-const STORAGE_KEY = "paraedit.theme";
+const STORAGE_KEY = "paraglide-editor.theme";
 const root = document.documentElement;
 const isDark = () => root.classList.contains("dark");
 
@@ -15,7 +15,7 @@ function subscribe(onChange: () => void) {
 
 /**
  * Switches between light and dark. Only a choice that differs from the OS is
- * stored, so switching back makes paraedit follow the OS again.
+ * stored, so switching back makes paraglide-editor follow the OS again.
  */
 export function ThemeToggle() {
   const dark = useSyncExternalStore(subscribe, isDark);

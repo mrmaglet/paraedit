@@ -1,4 +1,4 @@
-# paraedit guide
+# paraglide-editor guide
 
 The details behind the [README](../README.md): search syntax, adding keys, message files, message syntax and variants.
 
@@ -35,7 +35,7 @@ Write the key with a dot between levels, e.g. `admin.newarea.buttons`. Existing 
 
 ### One key
 
-Choose what kind of text it is, and paraedit writes the declarations, selectors and match cases for you:
+Choose what kind of text it is, and paraglide-editor writes the declarations, selectors and match cases for you:
 
 - **Always the same text** – can still have variables; type `{` to add one.
 - **By count** – each language gets its own plural forms. Add exact numbers, e.g. 0 for "Your cart is empty".
@@ -53,7 +53,7 @@ Write one key per row, or paste rows from a spreadsheet: the key, then one colum
 A key can have a text and also have keys below it, but nested JSON can't express that, so one of them is written with a dotted name:
 
 - A key below an existing text, such as `checkout.button` when `checkout` is a text, is written next to it as `"checkout.button"`.
-- A text in a folder's place makes the folder's keys get dotted names in the file. They work as before, but the diff is larger, so paraedit warns first.
+- A text in a folder's place makes the folder's keys get dotted names in the file. They work as before, but the diff is larger, so paraglide-editor warns first.
 
 ## Message files
 
@@ -70,12 +70,12 @@ The file name (or a folder in the path) must be the language code exactly as it 
 Open **Files** in the header (or click the file count in the footer) to:
 
 - see every linked file per language, with its number of keys, and create the ones that are missing;
-- link more files by typing a pattern (you see which files it will read) or by picking one of the suggestions paraedit finds in your project (files named after a language, or files in folders named after one);
+- link more files by typing a pattern (you see which files it will read) or by picking one of the suggestions paraglide-editor finds in your project (files named after a language, or files in folders named after one);
 - add a language, which creates an empty file for it in every linked location, or remove one (you choose whether its files are deleted too).
 
 The changes are written to `settings.json`, so Paraglide uses the same files.
 
-You can link several patterns. inlang itself merges them and, when it saves, writes every key of a language to each of that language's files, so paraedit reads and saves each pattern on its own instead: a key is saved back to the file it came from, and new translations go to the file that has the key in another language. Paraglide still merges all of them when it compiles, so keep each key in one place; paraedit warns when a key is in more than one.
+You can link several patterns. inlang itself merges them and, when it saves, writes every key of a language to each of that language's files, so paraglide-editor reads and saves each pattern on its own instead: a key is saved back to the file it came from, and new translations go to the file that has the key in another language. Paraglide still merges all of them when it compiles, so keep each key in one place; paraglide-editor warns when a key is in more than one.
 
 ## Message syntax
 
@@ -90,24 +90,24 @@ A variable that the base language doesn't have is flagged, and so is one that th
 
 ## Variants
 
-A message with variants has a text per *case*, as in the JSON files (`"declarations"`, `"selectors"`, `"match"`). paraedit shows the cases in words: `one · 1, 21, 31…` for a plural form with example numbers, `count = 0` for an exact number, `unit = kg` for a value, and *Otherwise* for the fallback (`*`).
+A message with variants has a text per *case*, as in the JSON files (`"declarations"`, `"selectors"`, `"match"`). paraglide-editor shows the cases in words: `one · 1, 21, 31…` for a plural form with example numbers, `count = 0` for an exact number, `unit = kg` for a value, and *Otherwise* for the fallback (`*`).
 
 - In the table, click a case to edit its text; <kbd>Enter</kbd> goes on to the next case.
 - In the form, add the plural forms a language is missing, an exact number or a value with one click, remove a case, or stop varying on a variable. *Vary…* adds variation to every language at once; *Remove variation* keeps only the "otherwise" text.
-- At the top of the form, change what the key varies on in every language at once: the variable's name, the exact numbers or values, or the kind of text. Before anything is written, paraedit shows which texts would be removed and how the call in your code changes; it doesn't change the code itself.
+- At the top of the form, change what the key varies on in every language at once: the variable's name, the exact numbers or values, or the kind of text. Before anything is written, paraglide-editor shows which texts would be removed and how the call in your code changes; it doesn't change the code itself.
 - A missing translation starts from the base language's cases, adapted to the language's plural forms.
-- Variables are shared by all languages of a key. paraedit declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes derived ones that nothing uses any more.
+- Variables are shared by all languages of a key. paraglide-editor declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes derived ones that nothing uses any more.
 - Sorting a language column sorts messages with variants by their "otherwise" text: the message's normal sentence, which every message has.
 
 ## Interface language
 
-paraedit's own interface is in English and Swedish. By default it follows your browser's language. The globe menu in the bottom-right corner switches language, and the browser remembers the choice.
+paraglide-editor's own interface is in English and Swedish. By default it follows your browser's language. The globe menu in the bottom-right corner switches language, and the browser remembers the choice.
 
-The interface is itself translated with Paraglide JS (`project.inlang/` and `messages/*.json` in this repo). So if you run paraedit in a clone of this repo, it opens its own translations. To add a language, add it to `locales` in `project.inlang/settings.json`, fill in the new column, and open a pull request.
+The interface is itself translated with Paraglide JS (`project.inlang/` and `messages/*.json` in this repo). So if you run paraglide-editor in a clone of this repo, it opens its own translations. To add a language, add it to `locales` in `project.inlang/settings.json`, fill in the new column, and open a pull request.
 
 ## Limitations
 
 - Expressions with a literal instead of a variable (`{|text| :fn}`), which other inlang plugins can create, are read-only: the message-format plugin can't write them.
 - You can't rename or delete keys.
-- Only the message-format plugin's `pathPattern` files are watched for changes. Other plugins can be read and written, but changes made to their files outside paraedit aren't picked up automatically.
+- Only the message-format plugin's `pathPattern` files are watched for changes. Other plugins can be read and written, but changes made to their files outside paraglide-editor aren't picked up automatically.
 - Loading and saving go through `@inlang/sdk`, which writes its own helper files inside `project.inlang/` (`cache/`, `.lix/`, a `.gitignore` that ignores them, …), just like Paraglide's own tooling.

@@ -1,6 +1,6 @@
 /**
  * Integration tests against a copy of example/: every test edits through
- * paraedit and then checks the JSON files on disk. Needs network on first run
+ * paraglide-editor and then checks the JSON files on disk. Needs network on first run
  * (inlang loads its plugins from jsDelivr).
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
@@ -35,7 +35,7 @@ function changedLines(a: string, b: string): string[] {
 }
 
 beforeEach(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), "paraedit-test-"));
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "paraglide-editor-test-"));
   fs.cpSync(EXAMPLE, dir, { recursive: true });
   store = new ProjectStore(path.join(dir, "project.inlang"));
   await store.load();

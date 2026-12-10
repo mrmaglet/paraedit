@@ -219,7 +219,7 @@ export function MessageField(props: {
     </div>
   );
 
-  // Messages paraedit can't write back are shown as they are.
+  // Messages paraglide-editor can't write back are shown as they are.
   if (cell && !cell.editable) {
     return (
       <section>

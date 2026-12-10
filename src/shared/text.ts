@@ -284,7 +284,7 @@ export function patternToText(pattern: readonly (PatternNode | LooseNode)[]): st
 }
 
 /**
- * True when paraedit can write the pattern back as it is: everything the
+ * True when paraglide-editor can write the pattern back as it is: everything the
  * message-format plugin can serialize. Literal arguments (`{|x| :fn}`), which
  * other plugins may create, can't be.
  */

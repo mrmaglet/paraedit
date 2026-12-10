@@ -1,6 +1,6 @@
 /**
- * paraedit's own UI translations, compiled by Paraglide from ../../messages/*.json.
- * Edit those files (or run paraedit in this repo) to change or add translations.
+ * paraglide-editor's own UI translations, compiled by Paraglide from ../../messages/*.json.
+ * Edit those files (or run paraglide-editor in this repo) to change or add translations.
  */
 import { m } from "./paraglide/messages.js";
 import { getLocale, locales, setLocale, type Locale } from "./paraglide/runtime.js";

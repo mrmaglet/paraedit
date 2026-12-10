@@ -7,10 +7,10 @@ import { ProjectStore } from "./server/project.ts";
 import { startServer } from "./server/http.ts";
 import { SKIP_DIRS } from "./server/setup.ts";
 
-const HELP = `paraedit – edit Paraglide JS translations in a table in your browser
+const HELP = `paraglide-editor – edit Paraglide JS translations in a table in your browser
 
 Usage:
-  paraedit [--project <path>] [--port <number>] [--no-open]
+  paraglide-editor [--project <path>] [--port <number>] [--no-open]
 
 Options:
   -p, --project <path>  The project.inlang folder (or a folder containing it).
@@ -41,15 +41,15 @@ async function main(): Promise<void> {
   const port = values.port === undefined ? 4747 : Number(values.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) fail(`Invalid port: ${values.port}`);
 
-  console.log(`paraedit: loading ${path.relative(process.cwd(), projectPath) || projectPath}`);
+  console.log(`paraglide-editor: loading ${path.relative(process.cwd(), projectPath) || projectPath}`);
   const store = new ProjectStore(projectPath);
   const catalog = await store.load();
-  for (const error of catalog.errors) console.warn(`paraedit: inlang warning: ${error}`);
+  for (const error of catalog.errors) console.warn(`paraglide-editor: inlang warning: ${error}`);
 
   const here = path.dirname(fileURLToPath(import.meta.url));
   const server = await startServer({ store, webDir: path.join(here, "web"), port });
-  console.log(`paraedit: ${catalog.entries.length} keys, ${catalog.locales.join(", ")}`);
-  console.log(`paraedit: running at ${server.url}  (Ctrl+C to quit)`);
+  console.log(`paraglide-editor: ${catalog.entries.length} keys, ${catalog.locales.join(", ")}`);
+  console.log(`paraglide-editor: running at ${server.url}  (Ctrl+C to quit)`);
   if (!values["no-open"]) openBrowser(server.url);
 
   const shutdown = () => {
@@ -107,10 +107,10 @@ function openBrowser(url: string): void {
         : ["xdg-open", [url]];
   try {
     const child = spawn(command, args, { stdio: "ignore", detached: true });
-    child.on("error", () => console.log(`paraedit: open ${url} in your browser`));
+    child.on("error", () => console.log(`paraglide-editor: open ${url} in your browser`));
     child.unref();
   } catch {
-    console.log(`paraedit: open ${url} in your browser`);
+    console.log(`paraglide-editor: open ${url} in your browser`);
   }
 }
 
@@ -120,11 +120,11 @@ function readVersion(): string {
 }
 
 function fail(message: string): never {
-  console.error(`paraedit: ${message}`);
+  console.error(`paraglide-editor: ${message}`);
   process.exit(1);
 }
 
 main().catch((error: unknown) => {
-  console.error("paraedit:", error);
+  console.error("paraglide-editor:", error);
   process.exit(1);
 });

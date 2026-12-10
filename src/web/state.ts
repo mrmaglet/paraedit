@@ -197,7 +197,7 @@ export function withColumnFilter(columns: Record<string, string>, column: string
 
 /** A yes/no preference of this browser, kept in localStorage (not in the URL: it is how you like to work, not a view). */
 export function useStoredFlag(name: string, initial: boolean): [boolean, (value: boolean) => void] {
-  const storageKey = `paraedit.${name}`;
+  const storageKey = `paraglide-editor.${name}`;
   const [value, setValue] = useState(() => {
     const stored = localStorage.getItem(storageKey);
     return stored === null ? initial : stored === "1";

@@ -103,7 +103,7 @@
   },
   "files": {
     "title": "Meddelandefiler",
-    "intro": "paraedit redigerar JSON-filerna som {settings} pekar ut. Varje språk har en egen fil.",
+    "intro": "paraglide-editor redigerar JSON-filerna som {settings} pekar ut. Varje språk har en egen fil.",
     "naming_heading": "Så måste filerna heta",
     "naming_text": "Ett sökvägsmönster talar om var filerna finns. {placeholder} byts mot varje språkkod, så {example} betyder {example_sv}, {example_en} och så vidare.",
     "naming_rules": "Filnamnet (eller en mapp i sökvägen) måste vara språkkoden precis som i språklistan, t.ex. sv, en, en-US eller pt-BR. Mönstret måste innehålla {placeholder} en gång och sluta på .json. Sökvägar utgår från {root}.",
@@ -130,7 +130,7 @@
     "remove_locale": "Ta bort {language}",
     "remove_locale_hint": "Tar bort språket från projektet. Du väljer om filerna ska raderas.",
     "remove_confirm_title": "Ta bort {language}?",
-    "remove_confirm_text": "Språket tas bort ur projektets inställningar. Det går inte att ångra i paraedit.",
+    "remove_confirm_text": "Språket tas bort ur projektets inställningar. Det går inte att ångra i paraglide-editor.",
     "remove_confirm_delete": "Radera även filerna",
     "remove_confirm_no_files": "Språket har inga filer på disken.",
     "remove_confirm_keep": "Filerna ligger kvar på disken.",
@@ -348,7 +348,7 @@
   },
   "change": {
     "pending": "Ändringen görs i alla språk.",
-    "code_warning": "Nyckeln kan redan användas i koden. Paraedit ändrar bara språkfilerna, så anropet behöver du ändra själv.",
+    "code_warning": "Nyckeln kan redan användas i koden. paraglide-editor ändrar bara språkfilerna, så anropet behöver du ändra själv.",
     "before": "Före",
     "after": "Efter",
     "lost": "De här texterna tas bort:",
@@ -357,7 +357,7 @@
     "taken": "Namnet {name} används redan i nyckeln.",
     "combine_hint": "Ska texten variera på mer än en sak?",
     "several": "Texten varierar på flera saker. Här byter du variablernas namn i alla språk. Fallen ändrar du vid varje språk, eller i alla med",
-    "locked": "Ett av språken har en text som paraedit inte kan skriva, så det här går bara att ändra i filerna."
+    "locked": "Ett av språken har en text som paraglide-editor inte kan skriva, så det här går bara att ändra i filerna."
   },
   "vars": {
     "none": "Inga variabler. Skriv {brace} i en text för att lägga till en.",
@@ -371,7 +371,7 @@
     "derived_ordinal": "ordningstalsform av {input}",
     "derived_exact": "{input}, jämförs exakt",
     "derived_other": "{expression}",
-    "derived_hint": "Paraedit skapar och tar bort dessa när du varierar texten.",
+    "derived_hint": "paraglide-editor skapar och tar bort dessa när du varierar texten.",
     "code": "Kod",
     "code_and_derived": "Kod och härledda variabler",
     "copy": "Kopiera kod",

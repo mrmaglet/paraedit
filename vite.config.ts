@@ -11,7 +11,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    // paraedit's own UI is translated with Paraglide: ./project.inlang + ./messages/*.json.
+    // paraglide-editor's own UI is translated with Paraglide: ./project.inlang + ./messages/*.json.
     paraglideVitePlugin({
       project: here("./project.inlang"),
       outdir: here("./src/web/paraglide"),
@@ -31,7 +31,7 @@ export default defineConfig({
     assetsInlineLimit: (file) => (file.includes("flag-icons") ? false : undefined),
   },
   server: {
-    // Not Vite's default 5173, so paraedit runs next to other projects' dev servers.
+    // Not Vite's default 5173, so paraglide-editor runs next to other projects' dev servers.
     port: 5747,
     strictPort: true,
     proxy: { "/api/": { target: "http://localhost:4748", changeOrigin: false } },

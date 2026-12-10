@@ -30,7 +30,7 @@ export async function formatWithProjectPrettier(file: string): Promise<boolean> 
     if (formatted !== source) fs.writeFileSync(file, formatted);
     return true;
   } catch (error) {
-    console.warn(`paraedit: could not run Prettier on ${file}: ${String(error)}`);
+    console.warn(`paraglide-editor: could not run Prettier on ${file}: ${String(error)}`);
     return false;
   }
 }

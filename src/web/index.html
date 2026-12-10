@@ -4,13 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%234f46e5'/><text x='16' y='22' font-size='16' font-family='system-ui' font-weight='700' text-anchor='middle' fill='white'>Pa</text></svg>" />
-    <title>paraedit</title>
+    <title>paraglide-editor</title>
     <script>
       // Set the colour scheme before first paint: the one picked with the theme
       // button (see ThemeToggle.tsx), otherwise the OS's.
       const dark = matchMedia("(prefers-color-scheme: dark)");
       const apply = () => {
-        const picked = localStorage.getItem("paraedit.theme");
+        const picked = localStorage.getItem("paraglide-editor.theme");
         document.documentElement.classList.toggle("dark", picked ? picked === "dark" : dark.matches);
       };
       apply();

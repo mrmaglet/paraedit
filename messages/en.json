@@ -103,7 +103,7 @@
   },
   "files": {
     "title": "Message files",
-    "intro": "paraedit edits the JSON files that {settings} points to. Each language has its own file.",
+    "intro": "paraglide-editor edits the JSON files that {settings} points to. Each language has its own file.",
     "naming_heading": "How the files must be named",
     "naming_text": "A path pattern says where the files are. {placeholder} is replaced by each language code, so {example} means {example_sv}, {example_en} and so on.",
     "naming_rules": "The file name (or a folder in the path) must be the language code exactly as in the language list, e.g. sv, en, en-US or pt-BR. The pattern must contain {placeholder} once and end in .json. Paths are relative to {root}.",
@@ -130,7 +130,7 @@
     "remove_locale": "Remove {language}",
     "remove_locale_hint": "Removes the language from the project. You choose whether its files are deleted.",
     "remove_confirm_title": "Remove {language}?",
-    "remove_confirm_text": "The language is removed from the project settings. This can't be undone from paraedit.",
+    "remove_confirm_text": "The language is removed from the project settings. This can't be undone from paraglide-editor.",
     "remove_confirm_delete": "Also delete its files",
     "remove_confirm_no_files": "The language has no files on disk.",
     "remove_confirm_keep": "The files stay on disk.",
@@ -348,7 +348,7 @@
   },
   "change": {
     "pending": "The change is made in every language.",
-    "code_warning": "The key may already be used in your code. Paraedit only changes the language files, so you need to change the call yourself.",
+    "code_warning": "The key may already be used in your code. paraglide-editor only changes the language files, so you need to change the call yourself.",
     "before": "Before",
     "after": "After",
     "lost": "These texts are removed:",
@@ -357,7 +357,7 @@
     "taken": "The name {name} is already used in this key.",
     "combine_hint": "Should the text vary on more than one thing?",
     "several": "The text varies on several things. Rename the variables in every language here. Change the cases at each language, or in all of them with",
-    "locked": "One of the languages has a text paraedit can't write, so this can only be changed in the files."
+    "locked": "One of the languages has a text paraglide-editor can't write, so this can only be changed in the files."
   },
   "vars": {
     "none": "No variables. Type {brace} in a text to add one.",
@@ -371,7 +371,7 @@
     "derived_ordinal": "ordinal form of {input}",
     "derived_exact": "{input}, compared exactly",
     "derived_other": "{expression}",
-    "derived_hint": "Paraedit creates and removes these when you vary the text.",
+    "derived_hint": "paraglide-editor creates and removes these when you vary the text.",
     "code": "Code",
     "code_and_derived": "Code and derived variables",
     "copy": "Copy code",

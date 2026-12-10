@@ -308,7 +308,7 @@ export function App() {
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-separator px-4 py-2.5">
         <div className="mr-2 flex items-baseline gap-2">
-          <span className="font-semibold tracking-tight">paraedit</span>
+          <span className="font-semibold tracking-tight">paraglide-editor</span>
           <span className="font-mono text-xs text-muted" title={catalog.projectPath}>
             {projectName}
           </span>

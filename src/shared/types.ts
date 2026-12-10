@@ -21,7 +21,7 @@ export type MessageDraft = { selectors: string[]; variants: Variant[] };
 export type Cell = {
   /** Message text in Paraglide's message syntax, e.g. "Hej {name}". With variants: the fallback variant's text. */
   text: string;
-  /** False for messages paraedit can't write back (literal arguments from other plugins). */
+  /** False for messages paraglide-editor can't write back (literal arguments from other plugins). */
   editable: boolean;
   /** Input variables the message reads, through its selectors and derived variables too, e.g. ["count"]. */
   variables: string[];
@@ -117,7 +117,7 @@ export type LinkedFile = {
   keys: number | undefined;
 };
 
-/** Message files paraedit can link: the files of one pathPattern. */
+/** Message files paraglide-editor can link: the files of one pathPattern. */
 export type Suggestion = {
   pattern: string;
   /** Locale codes found on disk for this pattern, e.g. ["en", "sv"]. */

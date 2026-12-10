@@ -51,7 +51,7 @@ export class ProjectStore {
   #catalog: Catalog | undefined;
   #revision = 0;
   #queue: Promise<unknown> = Promise.resolve();
-  /** File contents as paraedit last read or wrote them, to tell our own writes from others'. */
+  /** File contents as paraglide-editor last read or wrote them, to tell our own writes from others'. */
   #snapshot = new Map<string, string | null>();
 
   constructor(projectPath: string) {
@@ -72,7 +72,7 @@ export class ProjectStore {
     return this.#enqueue(() => this.#load());
   }
 
-  /** Reloads if a watched file differs from what paraedit last saw. Resolves true if it reloaded. */
+  /** Reloads if a watched file differs from what paraglide-editor last saw. Resolves true if it reloaded. */
   reloadIfChanged(): Promise<boolean> {
     return this.#enqueue(async () => {
       if (this.#snapshotMatchesDisk()) return false;
@@ -130,7 +130,7 @@ export class ProjectStore {
     const sources: Source[] = [];
     try {
       for (const pattern of patterns) {
-        const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paraedit-"));
+        const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paraglide-editor-"));
         const dir = path.join(temp, "project.inlang");
         fs.mkdirSync(dir);
         // Reuse the downloaded plugins instead of fetching them again.
@@ -323,7 +323,7 @@ export class ProjectStore {
       const declarationsOf = new Map(bundles.map((b) => [b.id, (b.declarations ?? []) as unknown as Declaration[]]));
       for (const id of bundleIds) {
         if (entries.has(id)) {
-          errors.push(`The key "${id}" is in the files of both ${entries.get(id)!.source} and ${source.pattern}; paraedit edits the first.`);
+          errors.push(`The key "${id}" is in the files of both ${entries.get(id)!.source} and ${source.pattern}; paraglide-editor edits the first.`);
           continue;
         }
         const declarations = declarationsOf.get(id) ?? [];

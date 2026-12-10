@@ -1,7 +1,7 @@
-# Keeps a prebuilt copy of the package on the `dist` branch, so paraedit can be
+# Keeps a prebuilt copy of the package on the `dist` branch, so paraglide-editor can be
 # installed straight from GitHub without a build step:
-#   npm i -D github:mrmaglet/paraedit#dist
-#   bun add -d github:mrmaglet/paraedit#dist
+#   npm i -D github:mrmaglet/paraglide-editor#dist
+#   bun add -d github:mrmaglet/paraglide-editor#dist
 name: dist branch
 
 on:

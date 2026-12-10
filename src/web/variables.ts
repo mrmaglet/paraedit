@@ -104,7 +104,7 @@ export function keyVariables(entry: Entry, baseLocale: string): VariableInfo[] {
 
 /** Test values for a key's variables, kept per key in this browser. */
 export function useTestValues(key: string, variables: VariableInfo[]): [Record<string, unknown>, (name: string, value: unknown) => void] {
-  const storageKey = `paraedit.test.${key}`;
+  const storageKey = `paraglide-editor.test.${key}`;
   const read = useCallback((): Record<string, unknown> => {
     let stored: Record<string, unknown> = {};
     try {
