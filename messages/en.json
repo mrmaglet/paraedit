@@ -346,6 +346,19 @@
     "need_values": "Write at least one value.",
     "need_number": "Write a whole number, e.g. 0."
   },
+  "change": {
+    "pending": "The change is made in every language.",
+    "code_warning": "The key may already be used in your code. Paraedit only changes the language files, so you need to change the call yourself.",
+    "before": "Before",
+    "after": "After",
+    "lost": "These texts are removed:",
+    "undo": "Undo",
+    "apply": "Change in every language",
+    "taken": "The name {name} is already used in this key.",
+    "combine_hint": "Should the text vary on more than one thing?",
+    "several": "The text varies on several things. Rename the variables in every language here. Change the cases at each language, or in all of them with",
+    "locked": "One of the languages has a text paraedit can't write, so this can only be changed in the files."
+  },
   "vars": {
     "none": "No variables. Type {brace} in a text to add one.",
     "test": "Test value for {name}",

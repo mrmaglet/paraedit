@@ -25,13 +25,16 @@ const FRIENDLY: [RegExp, string][] = [
   [/language/i, "English"],
 ];
 
-/** The key's input variables, in the order they first appear, with their types. */
+/**
+ * The key's input variables that the languages use now, in the order they first
+ * appear, with their types. A variable only declared, and no longer read by any
+ * text or selector, is left out: it has nothing to preview.
+ */
 export function keyVariables(entry: Entry, baseLocale: string): VariableInfo[] {
   const order: string[] = [];
   const add = (n: string) => !order.includes(n) && order.push(n);
   const cells = [entry.cells[baseLocale], ...Object.entries(entry.cells).filter(([l]) => l !== baseLocale).map(([, c]) => c)];
   for (const cell of cells) cell?.variables.forEach(add);
-  for (const d of entry.declarations) if (d.type === "input-variable") add(d.name);
 
   const numbers = new Set<string>();
   const plurals = new Set<string>();

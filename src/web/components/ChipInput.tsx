@@ -38,7 +38,7 @@ export function ChipInput(props: {
         {label}
       </label>
       <div
-        className={`flex min-h-8 flex-wrap items-center gap-1 rounded-md border bg-background px-1.5 py-0.5 focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/30 ${
+        className={`flex min-h-8 flex-wrap items-center gap-1 rounded-md border bg-field px-1.5 py-0.5 focus-within:border-focus focus-within:ring-2 focus-within:ring-focus/30 ${
           refused || invalid ? "border-danger/60" : "border-separator"
         }`}
       >

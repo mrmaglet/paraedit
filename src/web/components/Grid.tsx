@@ -34,11 +34,10 @@ function basePlaceholder(base: Cell | undefined, match: Record<string, string>):
   return (same ?? base.variants.find((v) => Object.values(v.match).every((x) => x === "*" || x === "other")))?.text || undefined;
 }
 
-/** The key's input variables, offered when typing `{`. */
+/** The key's input variables that some language reads, offered when typing `{`. */
 function entryVariables(entry: Entry): string[] {
   const names = new Set<string>();
   for (const cell of Object.values(entry.cells)) cell.variables.forEach((v) => names.add(v));
-  for (const d of entry.declarations) if (d.type === "input-variable") names.add(d.name);
   return [...names];
 }
 
@@ -50,7 +49,7 @@ export function Grid(props: {
   onScope: (scope: string) => void;
   onSave: (key: string, locale: string, text: string) => Promise<void>;
   /** Saves a whole message (with its variants) in one language. */
-  onSaveMessages: (key: string, messages: Record<string, MessageDraft>) => Promise<void>;
+  onSaveMessages: (key: string, messages: Record<string, MessageDraft>) => Promise<unknown>;
   /** Undefined: key order, grouped by namespace. */
   sort: Sort | undefined;
   onSort: (column: SortColumn) => void;
@@ -192,6 +191,17 @@ export function Grid(props: {
       if (dir === "left") return col > 0 ? { key: pos.key, locale: locales[col - 1]! } : undefined;
       if (dir === "right") return col < locales.length - 1 ? { key: pos.key, locale: locales[col + 1]! } : undefined;
       if (dir === "stay") return pos;
+      if (dir === "next" || dir === "prev") {
+        // Tab: along the row; past its end, the first cell of the next row (or the last of the previous).
+        const forward = dir === "next";
+        if (forward ? col < locales.length - 1 : col > 0) return { key: pos.key, locale: locales[col + (forward ? 1 : -1)]! };
+        const step = forward ? 1 : -1;
+        for (let i = (entryIndex.get(pos.key) ?? 0) + step; i >= 0 && i < rows.length; i += step) {
+          const row = rows[i]!;
+          if (row.type === "entry") return { key: row.entry.key, locale: locales[forward ? 0 : locales.length - 1]! };
+        }
+        return undefined;
+      }
       const step = dir === "down" ? 1 : -1;
       // Within a message with variants: its next or previous case first.
       if (pos.variant !== undefined) {
@@ -405,7 +415,7 @@ export function Grid(props: {
                           declarations={entry.declarations}
                           variables={entryVariables(entry)}
                           placeholder={basePlaceholder(base, variants.variants[editing.variant]!.match)}
-                          onSave={(draft) => onSaveMessages(entry.key, { [locale]: draft })}
+                          onSave={async (draft) => void (await onSaveMessages(entry.key, { [locale]: draft }))}
                           onClose={close}
                         />
                       ) : isEditing && !variants ? (
@@ -436,6 +446,7 @@ export function Grid(props: {
                           onMove={(dir) => {
                             const next = neighbour(pos, dir);
                             if (next) focusCell(next);
+                            return !!next;
                           }}
                           onFilterGroup={() => focusGroupFilter(entry.key, locale)}
                           onOpen={() => onOpen(entry.key)}
@@ -811,7 +822,8 @@ function CellView(props: {
   onFocus: () => void;
   /** Starts editing; for a message with variants, the case at `variant`. */
   onEdit: (variant?: number) => void;
-  onMove: (dir: EditorExit) => void;
+  /** Moves to the neighbour; false at the grid's edge. */
+  onMove: (dir: EditorExit) => boolean;
   onFilterGroup: () => void;
   onOpen: () => void;
 }) {
@@ -823,6 +835,9 @@ function CellView(props: {
     if (dir) {
       e.preventDefault();
       onMove(dir);
+    } else if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Tab goes cell to cell through the grid; past its last cell, focus leaves it.
+      if (onMove(e.shiftKey ? "prev" : "next")) e.preventDefault();
     } else if (e.key === "Enter" && e.altKey) {
       e.preventDefault();
       onOpen();

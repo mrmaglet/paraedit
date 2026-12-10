@@ -5,11 +5,13 @@ import { ApiError, describe, m } from "../i18n.ts";
 import { variableDiff } from "../../shared/filter.ts";
 import { PatternEditor } from "./PatternEditor.tsx";
 
-export type EditorExit = "down" | "up" | "right" | "left" | "stay";
+/** "next" and "prev" are Tab and Shift+Tab: along the row, then on to the next (or previous) row. */
+export type EditorExit = "down" | "up" | "right" | "left" | "next" | "prev" | "stay";
 
 /**
  * Inline editor for one cell (or one variant of it). Enter saves and moves
- * down, Tab saves and moves right, Shift+Enter inserts a newline, Escape
+ * down, Tab saves and moves to the next cell (wrapping to the next row),
+ * Shift+Enter inserts a newline, Escape
  * cancels, blur saves. Typing `{` suggests the key's variables. Mistakes in the
  * syntax are shown when you try to save, not while you type.
  */
@@ -101,7 +103,7 @@ export function CellEditor(props: {
             void commit(e.altKey ? "stay" : "down");
           } else if (e.key === "Tab") {
             e.preventDefault();
-            void commit(e.shiftKey ? "left" : "right");
+            void commit(e.shiftKey ? "prev" : "next");
           }
         }}
       />

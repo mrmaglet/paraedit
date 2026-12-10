@@ -312,7 +312,7 @@ export function FormatEditor(props: {
 }
 
 export const inputClass =
-  "h-8 w-full rounded-md border border-separator bg-background px-2 text-sm text-foreground outline-none hover:border-muted/50 focus:border-focus focus:ring-2 focus:ring-focus/30";
+  "h-8 w-full rounded-md border border-separator bg-field px-2 text-sm text-foreground outline-none hover:border-muted/50 focus:border-focus focus:ring-2 focus:ring-focus/30";
 
 function Field(props: { label: string; children: ReactNode; className?: string }) {
   return (

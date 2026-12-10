@@ -346,6 +346,19 @@
     "need_values": "Skriv minst ett värde.",
     "need_number": "Skriv ett heltal, t.ex. 0."
   },
+  "change": {
+    "pending": "Ändringen görs i alla språk.",
+    "code_warning": "Nyckeln kan redan användas i koden. Paraedit ändrar bara språkfilerna, så anropet behöver du ändra själv.",
+    "before": "Före",
+    "after": "Efter",
+    "lost": "De här texterna tas bort:",
+    "undo": "Ångra",
+    "apply": "Ändra i alla språk",
+    "taken": "Namnet {name} används redan i nyckeln.",
+    "combine_hint": "Ska texten variera på mer än en sak?",
+    "several": "Texten varierar på flera saker. Här byter du variablernas namn i alla språk. Fallen ändrar du vid varje språk, eller i alla med",
+    "locked": "Ett av språken har en text som paraedit inte kan skriva, så det här går bara att ändra i filerna."
+  },
   "vars": {
     "none": "Inga variabler. Skriv {brace} i en text för att lägga till en.",
     "test": "Testvärde för {name}",

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Dropdown, Label, Popover, Spinner } from "@heroui/react";
 import type { Cell, Declaration, Entry, MessageDraft, Variant } from "../../shared/types.ts";
 import {
@@ -12,7 +12,7 @@ import {
   sortDraft,
   type MessageProblem,
 } from "../../shared/message.ts";
-import { evaluate } from "../../shared/evaluate.ts";
+import { evaluate, type PreviewPart } from "../../shared/evaluate.ts";
 import { nodeToText, textToPattern, tokenize, TextSyntaxError, type Annotation, type Expression } from "../../shared/text.ts";
 import { cellIsEmpty } from "../../shared/filter.ts";
 import { ApiError, describe, languageName, m } from "../i18n.ts";
@@ -695,6 +695,76 @@ function PlaceholderChip(props: {
   );
 }
 
+/** The classes of markup shown as formatting in the preview; other tags stay visible as tags. */
+const MARKUP_STYLE: Record<string, string> = {
+  b: "font-semibold",
+  strong: "font-semibold",
+  i: "italic",
+  em: "italic",
+  u: "underline",
+  s: "line-through",
+  del: "line-through",
+};
+
+type MarkupFrame = { name: string; key: number; style?: string; children: ReactNode[] };
+
+/**
+ * The preview's parts as nodes: bold and italic as they look, values highlighted,
+ * other markup as tags. A tag that is never closed, or closes nothing open, stays a tag.
+ */
+function previewNodes(parts: PreviewPart[]): ReactNode[] {
+  const root: MarkupFrame = { name: "", key: -1, children: [] };
+  const stack: MarkupFrame[] = [root];
+  const top = () => stack[stack.length - 1]!;
+  const tag = (text: string, key: string) => (
+    <span key={key} className="markup-token">
+      {text}
+    </span>
+  );
+  /** A frame as nodes: formatted when its style is known, else its tags around the children. */
+  const close = (f: MarkupFrame, closed: boolean): ReactNode => {
+    if (f.style) return <span key={f.key} className={f.style}>{f.children}</span>;
+    return (
+      <Fragment key={f.key}>
+        {tag(`<${f.name}>`, `s${f.key}`)}
+        {f.children}
+        {closed && tag(`</${f.name}>`, `e${f.key}`)}
+      </Fragment>
+    );
+  };
+  parts.forEach((p, i) => {
+    if (p.type === "text") top().children.push(<span key={i}>{p.value}</span>);
+    else if (p.type === "value") {
+      top().children.push(
+        <span key={i} className="preview-value" data-missing={p.missing ? "" : undefined} title={`{${p.name}}`}>
+          {p.value}
+        </span>,
+      );
+    } else if (p.kind === "start") stack.push({ name: p.name, key: i, style: MARKUP_STYLE[p.name], children: [] });
+    else if (p.kind === "standalone") top().children.push(p.name === "br" ? <br key={i} /> : tag(`<${p.name}/>`, `${i}`));
+    else {
+      // The innermost open tag of this name; any opened after it are closed unclosed.
+      let at = stack.length - 1;
+      while (at > 0 && stack[at]!.name !== p.name) at--;
+      if (at === 0) {
+        top().children.push(tag(`</${p.name}>`, `${i}`));
+        return;
+      }
+      while (stack.length > at + 1) {
+        const f = stack.pop()!;
+        top().children.push(close(f, false));
+      }
+      const f = stack.pop()!;
+      top().children.push(close(f, true));
+    }
+  });
+  while (stack.length > 1) {
+    const f = stack.pop()!;
+    top().children.push(close(f, false));
+  }
+  return root.children;
+}
+
 /** "👁 Preview  You have 3 items in your cart.", with the values put in highlighted. The eye and the label share the panel's blue, the box is grey. */
 export function PreviewLine(props: { preview: ReturnType<typeof evaluate>; compact?: boolean }) {
   const { preview, compact } = props;
@@ -710,19 +780,7 @@ export function PreviewLine(props: { preview: ReturnType<typeof evaluate>; compa
         <span className="text-xs text-muted italic">{m["grid.empty"]()}</span>
       ) : (
         <span className="min-w-0 break-words">
-          {preview.parts.map((p, i) =>
-            p.type === "text" ? (
-              <span key={i}>{p.value}</span>
-            ) : p.type === "value" ? (
-              <span key={i} className="preview-value" data-missing={p.missing ? "" : undefined} title={`{${p.name}}`}>
-                {p.value}
-              </span>
-            ) : (
-              <span key={i} className="markup-token">
-                {p.kind === "end" ? `</${p.name}>` : p.kind === "standalone" ? `<${p.name}/>` : `<${p.name}>`}
-              </span>
-            ),
-          )}
+          {previewNodes(preview.parts)}
           {preview.error && <span className="ml-2 text-xs text-danger">{m["format.error"]({ detail: preview.error })}</span>}
         </span>
       )}

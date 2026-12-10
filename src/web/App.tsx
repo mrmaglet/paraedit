@@ -219,7 +219,7 @@ export function App() {
   const onSaveMessages = useCallback(
     async (key: string, messages: Record<string, MessageDraft>, declarations?: Declaration[]) => {
       setPinned((current) => new Set(current).add(key));
-      await save({ key, messages, ...(declarations ? { declarations } : {}) });
+      return save({ key, messages, ...(declarations ? { declarations } : {}) });
     },
     [save],
   );

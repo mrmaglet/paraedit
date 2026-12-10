@@ -42,7 +42,7 @@ Choose what kind of text it is, and paraedit writes the declarations, selectors 
 - **By rank** – 1st, 2nd, 3rd.
 - **By value** – list the values that have their own text. All others get the *Otherwise* text.
 
-To vary a text on more than one variable, create the key, open it and use *Vary…*.
+You can change all of this later: open the key, and the same choices are at the top of the form. To vary a text on more than one variable, use *Vary…* there.
 
 ### Several at once
 
@@ -94,6 +94,7 @@ A message with variants has a text per *case*, as in the JSON files (`"declarati
 
 - In the table, click a case to edit its text; <kbd>Enter</kbd> goes on to the next case.
 - In the form, add the plural forms a language is missing, an exact number or a value with one click, remove a case, or stop varying on a variable. *Vary…* adds variation to every language at once; *Remove variation* keeps only the "otherwise" text.
+- At the top of the form, change what the key varies on in every language at once: the variable's name, the exact numbers or values, or the kind of text. Before anything is written, paraedit shows which texts would be removed and how the call in your code changes; it doesn't change the code itself.
 - A missing translation starts from the base language's cases, adapted to the language's plural forms.
 - Variables are shared by all languages of a key. paraedit declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes derived ones that nothing uses any more.
 - Sorting a language column sorts messages with variants by their "otherwise" text: the message's normal sentence, which every message has.

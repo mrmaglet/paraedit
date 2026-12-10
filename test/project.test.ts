@@ -12,6 +12,7 @@ import { startServer } from "../src/server/http.ts";
 import { TextSyntaxError } from "../src/shared/text.ts";
 import { applySetup, readSetup } from "../src/server/setup.ts";
 import { shape, toCreate } from "../src/shared/create.ts";
+import { changeVariation, entryBundle, readVariation } from "../src/shared/revise.ts";
 import type { SetupAction } from "../src/shared/types.ts";
 
 const EXAMPLE = path.join(import.meta.dir, "..", "example");
@@ -376,6 +377,25 @@ describe("variants, formatters and variables", () => {
     expect(json("sv").exempel.shop.cart_count).toBe("{count} varor");
     expect(json("en").exempel.shop.cart_count).toBe("{count} items");
     expect(entry("exempel.shop.cart_count").declarations).toEqual([{ type: "input-variable", name: "count" }]);
+  });
+
+  test("renaming the variable and going back to one text change every language's file", async () => {
+    const key = "demo.cart_count";
+    const entry = () => store.catalog.entries.find((e) => e.key === key)!;
+    const change = async (to: Parameters<typeof changeVariation>[2]) => {
+      const bundle = entryBundle(entry());
+      const next = changeVariation(bundle, readVariation(bundle)!, to).bundle;
+      await store.save({ key, messages: next.messages, declarations: next.declarations });
+    };
+    const before = json("sv").demo;
+    await change({ kind: "plural", input: "total", values: [], exact: ["0"] });
+    for (const locale of ["sv", "en"]) {
+      expect(json(locale).demo.cart_count).toEqual(JSON.parse(JSON.stringify(JSON.parse(original(locale)).demo.cart_count).replaceAll("count", "total")));
+    }
+    expect({ ...json("sv").demo, cart_count: before.cart_count }).toEqual(before);
+    await change({ kind: "plain", input: "", values: [], exact: [] });
+    expect(json("sv").demo.cart_count).toBe("Du har {total} varor i varukorgen.");
+    expect(entry().declarations).toEqual([{ type: "input-variable", name: "total" }]);
   });
 
   test("malformed messages are refused and files stay untouched", async () => {

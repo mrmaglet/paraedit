@@ -176,16 +176,18 @@ export function remember(bundle: Bundle, before: Remembered = {}): Remembered {
  * Gives every language the cases of a variation, keeping the texts of cases
  * it already had (or had before: `remembered`). New plural forms and values
  * start from the general text; exact numbers start empty, since they are there
- * to say something else ("Your cart is empty").
+ * to say something else ("Your cart is empty"), unless the key is in use
+ * (`exactStart` general). Derived variables the texts show are kept.
  */
-export function shape(bundle: Bundle, variation: Variation, remembered: Remembered = {}): Bundle {
+export function shape(bundle: Bundle, variation: Variation, remembered: Remembered = {}, exactStart: "empty" | "general" = "empty"): Bundle {
   const { kind, input, values, exact } = variation;
   const current = (locale: string, id: string) => {
     const draft = bundle.messages[locale]!;
     return draft.variants.find((v) => caseId(v, draft.selectors, bundle.declarations) === id)?.text;
   };
+  const texts = Object.values(bundle.messages).map((d) => ({ selectors: [], variants: d.variants }));
   const flat: Bundle = {
-    declarations: [],
+    declarations: settleDeclarations(bundle.declarations, texts).filter((d) => d.type === "local-variable"),
     messages: Object.fromEntries(Object.entries(bundle.messages).map(([l, d]) => [l, flatten(d)])),
   };
   let next: Bundle = flat;
@@ -202,7 +204,7 @@ export function shape(bundle: Bundle, variation: Variation, remembered: Remember
         variants: draft.variants.map((v) => {
           const id = caseId(v, draft.selectors, next.declarations);
           if (id === "") return v;
-          const start = kind !== "select" && id.startsWith("value:") ? "" : v.text;
+          const start = exactStart === "empty" && kind !== "select" && id.startsWith("value:") ? "" : v.text;
           return { ...v, text: current(locale, id) ?? remembered[locale]?.[id] ?? start };
         }),
       },

@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Dropdown, Kbd, Label } from "@heroui/react";
 import type { Declaration, Entry, MessageDraft } from "../../shared/types.ts";
 import type { Issues } from "../../shared/filter.ts";
-import { flatten } from "../../shared/message.ts";
+import { flatten, type Bundle } from "../../shared/message.ts";
+import { entryBundle } from "../../shared/revise.ts";
 import type { Annotation } from "../../shared/text.ts";
 import { moveLocale, orderLocales, type RecordSort } from "../state.ts";
 import { keyVariables, useTestValues } from "../variables.ts";
 import { cellDraft, MessageField, replacePlaceholders } from "./MessageField.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
+import { VariationPanel } from "./VariationPanel.tsx";
 import { VaryDialog } from "./VaryDialog.tsx";
 import { Flag } from "./Flag.tsx";
 import { ArrowLeft, ArrowUpDown, Check, ChevronDown, ChevronUp, Copy, Grip } from "./icons.tsx";
@@ -38,7 +40,7 @@ export function Record(props: {
   /** 0-based place of the key in the table's rows, and their count; undefined when the key is not among them. */
   position: { index: number; total: number } | undefined;
   /** Saves messages of the key in one or more languages, and optionally its variables. */
-  onSaveMessages: (key: string, messages: Record<string, MessageDraft>, declarations?: Declaration[]) => Promise<void>;
+  onSaveMessages: (key: string, messages: Record<string, MessageDraft>, declarations?: Declaration[]) => Promise<Entry>;
   onClose: () => void;
   /** Opens the previous (-1) or next (1) key of the table. */
   onStep: (step: -1 | 1) => void;
@@ -83,6 +85,27 @@ export function Record(props: {
   const variableNames = useMemo(() => variables.map((v) => v.name), [variables]);
   const [varyOpen, setVaryOpen] = useState(false);
 
+  // The key as last saved, and the saves on their way: a change of every language waits for a text just typed.
+  const latest = useRef(entry);
+  useEffect(() => void (latest.current = entry), [entry]);
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const saveMessages = async (messages: Record<string, MessageDraft>, declarations?: Declaration[]) => {
+    const run = onSaveMessages(entry.key, messages, declarations).then((saved) => {
+      if (latest.current.key === saved.key) latest.current = saved;
+    });
+    saving.current = Promise.allSettled([saving.current, run]);
+    await run;
+  };
+  const changeEverywhere = async (change: (bundle: Bundle) => Bundle) => {
+    await saving.current;
+    // A text that can't be saved would be left behind with the old variables.
+    if (formRef.current?.querySelector('textarea[aria-invalid="true"]')) throw new Error(m["create.fix_texts"]());
+    const before = entryBundle(latest.current);
+    const { declarations, messages } = change(before);
+    const changed = Object.entries(messages).filter(([l, d]) => JSON.stringify(d) !== JSON.stringify(before.messages[l]));
+    await saveMessages(Object.fromEntries(changed), declarations);
+  };
+
   const formatEverywhere = async (name: string, annotation: Annotation | undefined) => {
     const messages: Record<string, MessageDraft> = {};
     for (const [locale, cell] of Object.entries(entry.cells)) {
@@ -91,7 +114,7 @@ export function Record(props: {
       const next = { ...draft, variants: draft.variants.map((v) => ({ ...v, text: replacePlaceholders(v.text, name, annotation) })) };
       if (JSON.stringify(next) !== JSON.stringify(draft)) messages[locale] = next;
     }
-    if (Object.keys(messages).length) await onSaveMessages(entry.key, messages);
+    if (Object.keys(messages).length) await saveMessages(messages);
   };
   const flattenAll = () => {
     const messages = Object.fromEntries(
@@ -99,7 +122,7 @@ export function Record(props: {
         .filter(([, c]) => c.editable && c.variants)
         .map(([l, c]) => [l, flatten(cellDraft(c))]),
     );
-    if (Object.keys(messages).length) void onSaveMessages(entry.key, messages);
+    if (Object.keys(messages).length) void saveMessages(messages);
   };
 
   // A new key starts at its first gap, so stepping through "Missing" goes straight to the work.
@@ -185,6 +208,7 @@ export function Record(props: {
 
       <div ref={formRef} className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
         {!position && <p className="rounded-md bg-surface-secondary px-3 py-2 text-xs text-muted">{m["record.not_in_list"]()}</p>}
+        <VariationPanel entry={entry} baseLocale={baseLocale} variables={variables} testValues={testValues} onChange={changeEverywhere} onVary={() => setVaryOpen(true)} />
         <VariablesPanel entryKey={entry.key} variables={variables} declarations={entry.declarations} values={testValues} onValue={setTestValue} />
         {fields.map((locale) => (
           <div
@@ -222,7 +246,7 @@ export function Record(props: {
             locales={allLocales}
             testValues={testValues}
             variables={variableNames}
-            onSave={(draft, declarations) => onSaveMessages(entry.key, { [locale]: draft }, declarations)}
+            onSave={(draft, declarations) => saveMessages({ [locale]: draft }, declarations)}
             onFormatEverywhere={formatEverywhere}
             onVary={() => setVaryOpen(true)}
             onFlatten={flattenAll}
@@ -279,7 +303,7 @@ export function Record(props: {
         entry={entry}
         locales={fields}
         variables={variables}
-        onApply={(messages, declarations) => onSaveMessages(entry.key, messages, declarations)}
+        onApply={saveMessages}
       />
     </div>
   );
