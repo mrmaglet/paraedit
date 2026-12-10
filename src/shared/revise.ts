@@ -104,11 +104,10 @@ export function changeVariation(bundle: Bundle, from: Variation, to: Variation):
   const start = rename ? renameVariable(bundle, from.input, to.input) : bundle;
   const next = from.kind !== to.kind || (moved && !rename) ? shape(start, to, {}, "general") : changeCases(start, from, to);
 
-  // Variables declared but not in any text are kept, except the one the key no longer varies on.
+  // Variables that no text reads any more, such as the one the key no longer varies on, go.
   const drafts = Object.values(next.messages);
-  const read = new Set(drafts.flatMap((d) => draftVariables(d, next.declarations)));
-  const kept = start.declarations.filter((d) => d.type === "input-variable" && (read.has(d.name) || d.name !== from.input));
-  const settled = settleDeclarations([...kept, ...next.declarations.filter((d) => d.type === "local-variable")], drafts);
+  const inputs = start.declarations.filter((d) => d.type === "input-variable");
+  const settled = settleDeclarations([...inputs, ...next.declarations.filter((d) => d.type === "local-variable")], drafts);
   const declarations = [...settled.filter((d) => d.type === "input-variable"), ...settled.filter((d) => d.type === "local-variable")];
 
   const lost = Object.entries(start.messages).flatMap(([locale, d]) => {

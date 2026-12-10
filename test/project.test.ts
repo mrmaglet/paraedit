@@ -158,6 +158,55 @@ describe("watching", () => {
   });
 });
 
+describe("changes by others while editing", () => {
+  test("a save keeps an external edit that wasn't read yet, and reports the reload", async () => {
+    let reloads = 0;
+    store.onReload = () => void reloads++;
+    const data = json("en");
+    data.flat_key = "Changed on disk";
+    fs.writeFileSync(file("en"), JSON.stringify(data, null, 2));
+    await store.save({ key: "app.title", locale: "en", text: "Mine" });
+    expect(json("en").flat_key).toBe("Changed on disk");
+    expect(json("en").app.title).toBe("Mine");
+    expect(store.catalog.entries.find((e) => e.key === "flat_key")!.cells["en"]!.text).toBe("Changed on disk");
+    expect(reloads).toBe(1);
+  });
+
+  test("creating a key keeps it too", async () => {
+    const data = json("en");
+    data.flat_key = "Changed on disk";
+    fs.writeFileSync(file("en"), JSON.stringify(data, null, 2));
+    await store.create({ keys: [{ key: "app.fresh", messages: { en: { selectors: [], variants: [{ match: {}, text: "New" }] } } }] });
+    expect(json("en").flat_key).toBe("Changed on disk");
+    expect(json("en").app.fresh).toBe("New");
+  });
+
+  test("nothing is saved over a file that can't be read, and it works again once fixed", async () => {
+    const broken = original("en").slice(0, 200);
+    fs.writeFileSync(file("en"), broken);
+    await expect(store.save({ key: "app.title", locale: "en", text: "Mine" })).rejects.toMatchObject({ code: "reload_failed" });
+    await expect(store.reload()).rejects.toMatchObject({ code: "reload_failed" });
+    expect(read("en")).toBe(broken);
+    fs.writeFileSync(file("en"), original("en"));
+    await store.save({ key: "app.title", locale: "en", text: "Mine" });
+    expect(json("en").app.title).toBe("Mine");
+  }, 60_000);
+});
+
+describe("snippets", () => {
+  test("show the message as written in each file, and follow a save", async () => {
+    const snippets = store.snippets("exempel.shop.cart_count");
+    expect(snippets["sv"]!.file).toBe("messages/sv.json");
+    expect(original("sv").split("\n")[snippets["sv"]!.line! - 1]).toContain('"cart_count": [');
+    expect(JSON.parse(`{${snippets["sv"]!.text}}`)).toEqual({ cart_count: json("sv").exempel.shop.cart_count });
+
+    expect(store.snippets("exempel.admin.users.remove")["en"]).toEqual({ file: "messages/en.json" });
+    await store.save({ key: "exempel.admin.users.remove", locale: "en", text: "Remove {name}" });
+    expect(store.snippets("exempel.admin.users.remove")["en"]!.text).toBe('"remove": "Remove {name}"');
+    expect(() => store.snippets("nope")).toThrow(UserError);
+  });
+});
+
 describe("prettier", () => {
   test("changed files are formatted with the project's Prettier and config", async () => {
     fs.mkdirSync(path.join(dir, "node_modules"));
@@ -200,6 +249,13 @@ describe("http", () => {
       const bad = await put({ key: "app.title", locale: "en", text: "{" });
       expect(bad.status).toBe(400);
       expect(await bad.json()).toMatchObject({ code: "unclosed" });
+
+      const snippets = await (await fetch(`${server.url}/api/snippets?key=app.title`)).json();
+      expect(snippets.en).toMatchObject({ file: "messages/en.json", text: '"title": "Hello"' });
+      expect((await fetch(`${server.url}/api/snippets?key=nope`)).status).toBe(400);
+      const before = store.catalog.revision;
+      const reloaded = await (await fetch(`${server.url}/api/reload`, { method: "POST" })).json();
+      expect(reloaded.revision).toBeGreaterThan(before);
 
       const unknown = await put({ key: "nope", locale: "en", text: "x" });
       expect(await unknown.json()).toMatchObject({ code: "unknown_key", params: { key: "nope" } });

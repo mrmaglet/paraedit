@@ -176,7 +176,9 @@
     "file_count": "Filer: {count}",
     "hint_filter_group": "filtrera grupp",
     "hint_open_record": "öppna som formulär",
-    "hint_new_key": "ny nyckel"
+    "hint_new_key": "ny nyckel",
+    "reload": "Läs om",
+    "reload_hint": "Läs in filerna från disk igen. Ändringar som görs utanför editorn läses normalt in av sig själva."
   },
   "syntax_help": {
     "title": "Söksyntax",
@@ -218,7 +220,9 @@
     "sort_custom": "Egen ordning",
     "sort_asc": "Namn A–Ö",
     "sort_desc": "Namn Ö–A",
-    "sort_base_first": "Basspråket alltid överst"
+    "sort_base_first": "Basspråket alltid överst",
+    "json_hint": "Visa JSON-koden i filerna",
+    "json_absent": "Finns inte i {file} än."
   },
   "editor": {
     "suggest_heading": "Variabler",

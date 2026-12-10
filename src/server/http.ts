@@ -45,14 +45,14 @@ export async function startServer(options: {
     stopWatching = watchFiles(store.watchedFiles, onFilesChanged);
   };
   const onFilesChanged = () => {
-    store.reloadIfChanged().then(
-      (reloaded) => {
-        if (!reloaded) return;
-        rewatch(); // locales or pathPattern may have changed
-        broadcast("reload", { revision: store.catalog.revision });
-      },
-      (error: unknown) => broadcast("problem", { code: "reload_failed", detail: String(error) }),
-    );
+    store.reloadIfChanged().catch((error: unknown) => {
+      const detail = error instanceof UserError ? error.params["detail"] : String(error);
+      broadcast("problem", { code: "reload_failed", detail });
+    });
+  };
+  store.onReload = () => {
+    rewatch(); // locales or pathPattern may have changed
+    broadcast("reload", { revision: store.catalog.revision });
   };
   rewatch();
 
@@ -80,6 +80,17 @@ export async function startServer(options: {
 
     if (url.pathname === "/api/catalog" && req.method === "GET") {
       sendJson(res, 200, store.catalog);
+      return;
+    }
+
+    if (url.pathname === "/api/reload" && req.method === "POST") {
+      await store.reload();
+      sendJson(res, 200, { revision: store.catalog.revision });
+      return;
+    }
+
+    if (url.pathname === "/api/snippets" && req.method === "GET") {
+      sendJson(res, 200, store.snippets(url.searchParams.get("key") ?? ""));
       return;
     }
 
@@ -157,6 +168,7 @@ export async function startServer(options: {
   return {
     url: `http://${host === "127.0.0.1" ? "localhost" : host}:${port}`,
     close: async () => {
+      store.onReload = undefined;
       stopWatching();
       for (const client of clients) client.end();
       await new Promise<void>((resolve) => server.close(() => resolve()));

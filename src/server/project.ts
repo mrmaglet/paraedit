@@ -2,12 +2,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadProjectFromDirectory, saveProjectToDirectory, type InlangProject } from "@inlang/sdk";
-import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, SaveRequest } from "../shared/types.ts";
+import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, SaveRequest, Snippet } from "../shared/types.ts";
 import { isEditablePattern, patternToText, textToPattern, type LooseNode } from "../shared/text.ts";
 import { draftVariables, plainDraft, representative, settleDeclarations, sortVariants } from "../shared/message.ts";
 import { formatWithProjectPrettier } from "./format.ts";
 import { compareKeys } from "../shared/filter.ts";
 import { checkKey, indexKeys } from "../shared/create.ts";
+import { findMessage } from "../shared/json.ts";
 
 type Match =
   | { type: "literal-match"; key: string; value: string }
@@ -45,6 +46,8 @@ type Source = {
  */
 export class ProjectStore {
   readonly projectPath: string;
+  /** Called when changes made by others were read from disk, once the catalog has them. */
+  onReload: (() => void) | undefined;
   #sources: Source[] = [];
   /** Which source holds each key, and which holds each of its locales' messages. */
   #owners = new Map<string, { key: number; locales: Map<string, number> }>();
@@ -72,22 +75,50 @@ export class ProjectStore {
     return this.#enqueue(() => this.#load());
   }
 
+  /** Reads everything from disk again, changed or not. */
+  reload(): Promise<void> {
+    return this.#enqueue(async () => {
+      await this.#loadChanges();
+      this.onReload?.();
+    });
+  }
+
   /** Reloads if a watched file differs from what paraglide-editor last saw. Resolves true if it reloaded. */
   reloadIfChanged(): Promise<boolean> {
     return this.#enqueue(async () => {
       if (this.#snapshotMatchesDisk()) return false;
-      await this.#load();
+      await this.#loadChanges();
+      this.onReload?.();
       return true;
     });
   }
 
+  /** A key's message in each language, as it is written in the files. Empty if the files aren't known (other plugins). */
+  snippets(key: string): Record<string, Snippet> {
+    const owner = this.#owners.get(key);
+    if (!owner) throw new UserError("unknown_key", `Unknown key: ${key}`, { key });
+    const root = path.dirname(this.projectPath);
+    const out: Record<string, Snippet> = {};
+    for (const locale of this.catalog.locales) {
+      const pattern = this.#sources[owner.locales.get(locale) ?? owner.key]?.pattern;
+      if (!pattern) continue;
+      const file = resolvePattern(root, pattern, locale);
+      out[locale] = {
+        file: path.relative(root, file).split(path.sep).join("/"),
+        // As last read or written, so it agrees with the catalog.
+        ...findMessage(this.#snapshot.get(file) ?? "", key),
+      };
+    }
+    return out;
+  }
+
   save(request: SaveRequest): Promise<{ entry: Entry; revision: number }> {
-    return this.#enqueue(() => this.#save(request));
+    return this.#enqueue(() => this.#onLatest(() => this.#save(request)));
   }
 
   /** Creates keys: all of them, or (on any problem) none. */
   create(request: CreateRequest): Promise<{ entries: Entry[]; revision: number }> {
-    return this.#enqueue(() => this.#create(request));
+    return this.#enqueue(() => this.#onLatest(() => this.#create(request)));
   }
 
   /** Runs `task` between loads and saves, then reloads if it changed any watched file. */
@@ -108,6 +139,30 @@ export class ProjectStore {
     const run = this.#queue.then(task, task);
     this.#queue = run.catch(() => undefined);
     return run;
+  }
+
+  /**
+   * Runs a write on top of what is on disk. A save writes whole files from memory, so a change
+   * made by others that the watcher hasn't reported yet would otherwise be overwritten.
+   */
+  async #onLatest<T>(write: () => Promise<T>): Promise<T> {
+    if (this.#snapshotMatchesDisk()) return write();
+    await this.#loadChanges();
+    try {
+      return await write();
+    } finally {
+      this.onReload?.();
+    }
+  }
+
+  /** Loads files others may have changed, and may have left unreadable (half-written, or with a conflict from git). */
+  async #loadChanges(): Promise<void> {
+    try {
+      await this.#load();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new UserError("reload_failed", `Could not reload the project: ${detail}`, { detail });
+    }
   }
 
   async #load(): Promise<Catalog> {

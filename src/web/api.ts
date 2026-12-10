@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Catalog, CreateRequest, CreateResponse, Entry, ErrorResponse, SaveRequest, SaveResponse, Setup, SetupAction } from "../shared/types.ts";
+import type { Catalog, CreateRequest, CreateResponse, Entry, ErrorResponse, SaveRequest, SaveResponse, Setup, SetupAction, Snippet } from "../shared/types.ts";
 import { compareKeys } from "../shared/filter.ts";
 import { ApiError, type Problem } from "./i18n.ts";
 
@@ -11,6 +11,8 @@ export type CatalogState = {
   connection: Connection;
   /** Set briefly when the files changed on disk and the catalog was reloaded. */
   lastExternalReload: Date | undefined;
+  /** Reads the files from disk again; a failure ends up in `error`. */
+  reload: () => Promise<void>;
   save: (request: SaveRequest) => Promise<Entry>;
   /** Creates keys, all or none. */
   create: (request: CreateRequest) => Promise<Entry[]>;
@@ -38,9 +40,22 @@ export function useCatalog(): CatalogState {
       }
       setError(undefined);
     } catch (e) {
-      setError(e instanceof ApiError ? e : { code: "internal", message: e instanceof Error ? e.message : String(e) });
+      setError(toProblem(e));
     }
   }, []);
+
+  const reload = useCallback(async () => {
+    try {
+      const res = await fetch("/api/reload", { method: "POST" });
+      const body = (await res.json()) as { revision: number } | ErrorResponse;
+      if ("error" in body) throw new ApiError(body.code, body.error, body.params);
+      // The catalog follows through the "reload" event, or here if the events are down.
+      setLastExternalReload(new Date());
+      await refresh();
+    } catch (e) {
+      setError(toProblem(e));
+    }
+  }, [refresh]);
 
   useEffect(() => {
     void refresh();
@@ -108,7 +123,38 @@ export function useCatalog(): CatalogState {
     return body.entries;
   }, []);
 
-  return { catalog, error, connection, lastExternalReload, save, create };
+  return { catalog, error, connection, lastExternalReload, reload, save, create };
+}
+
+/**
+ * A key's message in each language as written in the files, fetched again for every
+ * revision (a change of another key can move it). Undefined until loaded, or when not `enabled`.
+ */
+export function useSnippets(key: string, revision: number, enabled: boolean): { snippets?: Record<string, Snippet>; error?: Problem } {
+  const [loaded, setLoaded] = useState<{ key: string; snippets?: Record<string, Snippet>; error?: Problem }>();
+  useEffect(() => {
+    if (!enabled) return;
+    const abort = new AbortController();
+    const load = async () => {
+      const res = await fetch(`/api/snippets?${new URLSearchParams({ key })}`, { signal: abort.signal });
+      const body: unknown = await res.json();
+      if (!res.ok) {
+        const { code, error, params } = body as ErrorResponse;
+        throw new ApiError(code, error, params);
+      }
+      return body as Record<string, Snippet>;
+    };
+    load().then(
+      (snippets) => !abort.signal.aborted && setLoaded({ key, snippets }),
+      (e: unknown) => !abort.signal.aborted && setLoaded({ key, error: toProblem(e) }),
+    );
+    return () => abort.abort();
+  }, [key, revision, enabled]);
+  return enabled && loaded?.key === key ? loaded : {};
+}
+
+function toProblem(e: unknown): Problem {
+  return e instanceof ApiError ? e : { code: "internal", message: e instanceof Error ? e.message : String(e) };
 }
 
 export async function fetchSetup(): Promise<Setup> {

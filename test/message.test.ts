@@ -231,10 +231,18 @@ describe("building variants", () => {
     expect(skeletonFor(cart, cartDeclarations, "en").variants.map((v) => v.text)).toEqual(["", "", ""]);
   });
 
-  test("settleDeclarations drops unused derived variables and declares new inputs", () => {
+  test("settleDeclarations drops unused variables and declares new inputs", () => {
     const plain: MessageDraft = { selectors: [], variants: [{ match: {}, text: "{count} {unit}" }] };
     expect(settleDeclarations(cartDeclarations, [plain])).toEqual([input("count"), input("unit")]);
     expect(settleDeclarations(cartDeclarations, [cart])).toEqual(cartDeclarations);
+    // Left behind by trying names out: no text reads them, and Paraglide would make them required arguments.
+    const tried = [input("count"), input("plac77e"), input("place"), ...cartDeclarations.slice(1)];
+    expect(settleDeclarations(tried, [cart, { selectors: [], variants: [{ match: {}, text: "{place}" }] }])).toEqual([
+      input("count"),
+      input("place"),
+      ...cartDeclarations.slice(1),
+    ]);
+    expect(settleDeclarations([input("gone")], [{ selectors: [], variants: [{ match: {}, text: "x" }] }])).toEqual([]);
   });
 });
 

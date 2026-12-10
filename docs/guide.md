@@ -11,6 +11,8 @@ The buttons above the keys choose how you browse them. The browser remembers the
 
 In both, <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> opens the previous or next key.
 
+Turn on **JSON** above an open key to see each language's message exactly as it is written in its file, with the file name and line, and copy it. It shows what is saved: a text you are typing appears there when you leave the field.
+
 ## Searching
 
 Terms are separated by spaces, and all of them must match. Matching ignores case.
@@ -86,6 +88,12 @@ The changes are written to `settings.json`, so Paraglide uses the same files.
 
 You can link several patterns. inlang itself merges them and, when it saves, writes every key of a language to each of that language's files, so paraglide-editor reads and saves each pattern on its own instead: a key is saved back to the file it came from, and new translations go to the file that has the key in another language. Paraglide still merges all of them when it compiles, so keep each key in one place; paraglide-editor warns when a key is in more than one.
 
+### Changes made outside the editor
+
+Changes made by git, your code editor or another tool are read in by themselves, and the footer says when. **Reload** in the footer reads the files again, for example if they are on a network drive that doesn't report changes. A text you are typing is kept, and replaces the one in the file when it is saved.
+
+Before every save, paraglide-editor checks the files and reads in changes it hasn't seen yet, so it doesn't overwrite other texts. If a file can't be read, for example because of a merge conflict, nothing is saved until it is fixed.
+
 ## Message syntax
 
 Cells show and take Paraglide's message syntax, just as it appears in the JSON files, highlighted as you type:
@@ -105,7 +113,7 @@ A message with variants has a text per *case*, as in the JSON files (`"declarati
 - In the form, add the plural forms a language is missing, an exact number or a value with one click, remove a case, or stop varying on a variable. *Vary…* adds variation to every language at once; *Remove variation* keeps only the "otherwise" text.
 - At the top of the form, change what the key varies on in every language at once: the variable's name, the exact numbers or values, or the kind of text. Before anything is written, paraglide-editor shows which texts would be removed and how the call in your code changes; it doesn't change the code itself.
 - A missing translation starts from the base language's cases, adapted to the language's plural forms.
-- Variables are shared by all languages of a key. paraglide-editor declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes derived ones that nothing uses any more.
+- Variables are shared by all languages of a key. paraglide-editor declares the ones the texts use and the derived ones it needs (`local countPlural = count: plural`), and removes the ones that nothing uses any more. A variable no text reads would otherwise stay a required argument of the message function in your code.
 - Sorting a language column sorts messages with variants by their "otherwise" text: the message's normal sentence, which every message has.
 
 ## Interface language

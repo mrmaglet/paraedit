@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Dropdown, Kbd, Label } from "@heroui/react";
+import { Button, Dropdown, Kbd, Label, ToggleButton } from "@heroui/react";
 import type { Declaration, Entry, MessageDraft } from "../../shared/types.ts";
 import type { Issues } from "../../shared/filter.ts";
 import { flatten, type Bundle } from "../../shared/message.ts";
 import { entryBundle } from "../../shared/revise.ts";
 import type { Annotation } from "../../shared/text.ts";
-import { moveLocale, orderLocales, type RecordSort } from "../state.ts";
+import { useSnippets } from "../api.ts";
+import { moveLocale, orderLocales, useStoredFlag, type RecordSort } from "../state.ts";
 import { keyVariables, useTestValues } from "../variables.ts";
 import { cellDraft, MessageField, replacePlaceholders } from "./MessageField.tsx";
+import { JsonSnippet } from "./JsonSnippet.tsx";
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { VariationPanel } from "./VariationPanel.tsx";
 import { VaryDialog } from "./VaryDialog.tsx";
 import { Stepper, type Position } from "./KeyList.tsx";
 import { Flag } from "./Flag.tsx";
-import { ArrowLeft, ArrowUpDown, Check, Copy, Grip } from "./icons.tsx";
-import { getLocale, languageName, m } from "../i18n.ts";
+import { ArrowLeft, ArrowUpDown, Braces, Check, Copy, Grip } from "./icons.tsx";
+import { describe, getLocale, languageName, m } from "../i18n.ts";
 
 /**
  * One key as a form: a field per language, top to bottom, base language first.
@@ -25,6 +27,8 @@ import { getLocale, languageName, m } from "../i18n.ts";
  */
 export function Record(props: {
   entry: Entry;
+  /** The catalog's revision: what the files hold may differ in each. */
+  revision: number;
   /** The key panel is beside the record, with the way to other keys. Without it the record has its own, and back to the table. */
   besidePanel: boolean;
   /** Puts the focus in the first gap when the key opens. */
@@ -53,7 +57,7 @@ export function Record(props: {
   onScope: (scope: string) => void;
   onShowLocale: (locale: string) => void;
 }) {
-  const { entry, besidePanel, autoFocus, issues, locales, order, onOrder, sort, onSort, baseFirst, onBaseFirst, hiddenLocales, allLocales, baseLocale, position, onSaveMessages, onClose, onStep, onScope, onShowLocale } = props;
+  const { entry, revision, besidePanel, autoFocus, issues, locales, order, onOrder, sort, onSort, baseFirst, onBaseFirst, hiddenLocales, allLocales, baseLocale, position, onSaveMessages, onClose, onStep, onScope, onShowLocale } = props;
   const formRef = useRef<HTMLDivElement>(null);
   const base = entry.cells[baseLocale];
   const segments = entry.key.split(".");
@@ -90,6 +94,8 @@ export function Record(props: {
   const [testValues, setTestValue] = useTestValues(entry.key, variables);
   const variableNames = useMemo(() => variables.map((v) => v.name), [variables]);
   const [varyOpen, setVaryOpen] = useState(false);
+  const [showJson, setShowJson] = useStoredFlag("record-json", false);
+  const { snippets, error: snippetsError } = useSnippets(entry.key, revision, showJson);
 
   // The key as last saved, and the saves on their way: a change of every language waits for a text just typed.
   const latest = useRef(entry);
@@ -186,6 +192,10 @@ export function Record(props: {
         <CopyKey entryKey={entry.key} />
         {entry.source && <span className="font-mono text-xs text-muted">{entry.source}</span>}
         <div className="ml-auto flex items-center gap-3">
+          <ToggleButton size="sm" className="h-7 gap-1.5 text-xs" isSelected={showJson} onChange={setShowJson} aria-label={m["record.json_hint"]()}>
+            <Braces className="size-3.5" />
+            <span className="btn-label">JSON</span>
+          </ToggleButton>
           <SortMenu sort={sort} onSort={onSort} baseFirst={baseFirst} onBaseFirst={onBaseFirst} />
           {!besidePanel && <Stepper position={position} onStep={onStep} />}
         </div>
@@ -193,6 +203,7 @@ export function Record(props: {
 
       <div ref={formRef} className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
         {!besidePanel && !position && <p className="rounded-md bg-surface-secondary px-3 py-2 text-xs text-muted">{m["record.not_in_list"]()}</p>}
+        {snippetsError && <p className="text-xs text-danger">{describe(snippetsError)}</p>}
         <VariationPanel entry={entry} baseLocale={baseLocale} variables={variables} testValues={testValues} onChange={changeEverywhere} onVary={() => setVaryOpen(true)} />
         <VariablesPanel entryKey={entry.key} variables={variables} declarations={entry.declarations} values={testValues} onValue={setTestValue} />
         {fields.map((locale) => (
@@ -260,6 +271,7 @@ export function Record(props: {
               </span>
             }
           />
+          {snippets?.[locale] && <JsonSnippet snippet={snippets[locale]} />}
           </div>
         ))}
 

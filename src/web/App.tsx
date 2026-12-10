@@ -30,11 +30,11 @@ import { Pager } from "./components/Pager.tsx";
 import { SettingSwitch } from "./components/SettingSwitch.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
-import { Folder, KeyPanelView, PanelLeft, Plus, TableView } from "./components/icons.tsx";
+import { Folder, KeyPanelView, PanelLeft, Plus, Refresh, TableView } from "./components/icons.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
-  const { catalog, error, connection, lastExternalReload, save, create } = useCatalog();
+  const { catalog, error, connection, lastExternalReload, reload, save, create } = useCatalog();
   const [view, setView] = useViewState();
   const searchRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -50,6 +50,7 @@ export function App() {
   // key on a page of its own). Nothing but the buttons for it changes this.
   const [keyPanel, setKeyPanel] = useStoredFlag("keyPanel", false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [reloading, setReloading] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
   // filter (e.g. "Missing"), so a row doesn't vanish right after you fill it in.
@@ -696,6 +697,7 @@ export function App() {
                 {record ? (
                   <Record
                     entry={record.entry}
+                    revision={catalog.revision}
                     besidePanel={keyPanel}
                     autoFocus={record.entry.key !== unfocused}
                     issues={record.issues}
@@ -791,6 +793,20 @@ export function App() {
           />
           {connection === "live" ? m["footer.live"]() : connection === "offline" ? m["footer.offline"]() : m["footer.connecting"]()}
         </span>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded px-1 hover:bg-default hover:text-foreground"
+          title={m["footer.reload_hint"]()}
+          aria-disabled={reloading}
+          onClick={() => {
+            if (reloading) return;
+            setReloading(true);
+            void reload().finally(() => setReloading(false));
+          }}
+        >
+          <Refresh className={`size-3 ${reloading ? "animate-spin motion-reduce:animate-none" : ""}`} />
+          {m["footer.reload"]()}
+        </button>
         {lastExternalReload && <span>{m["footer.reloaded"]({ time: lastExternalReload.toLocaleTimeString(getLocale()) })}</span>}
         {error && <span className="text-danger">{describe(error)}</span>}
         <span className="ml-auto hidden lg:inline">

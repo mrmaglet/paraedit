@@ -176,7 +176,9 @@
     "file_count": "Files: {count}",
     "hint_filter_group": "filter group",
     "hint_open_record": "open as form",
-    "hint_new_key": "new key"
+    "hint_new_key": "new key",
+    "reload": "Reload",
+    "reload_hint": "Read the files from disk again. Changes made outside the editor are normally picked up by themselves."
   },
   "syntax_help": {
     "title": "Search syntax",
@@ -218,7 +220,9 @@
     "sort_custom": "Own order",
     "sort_asc": "Name A–Z",
     "sort_desc": "Name Z–A",
-    "sort_base_first": "Base language always first"
+    "sort_base_first": "Base language always first",
+    "json_hint": "Show the JSON in the files",
+    "json_absent": "Not in {file} yet."
   },
   "editor": {
     "suggest_heading": "Variables",

@@ -58,6 +58,14 @@ export type Catalog = {
   revision: number;
 };
 
+/** A language's message as it is written in its file. Without `line` and `text` the file doesn't have the key. */
+export type Snippet = {
+  /** Relative to the project's parent directory, with forward slashes. */
+  file: string;
+  line?: number;
+  text?: string;
+};
+
 /** Saves one language's plain text (a message without variants). */
 export type SaveTextRequest = { key: string; locale: string; text: string };
 
@@ -101,6 +109,7 @@ export type ErrorCode =
   | "duplicate_locale"
   | "base_locale"
   | "file_exists"
+  | "reload_failed"
   | "internal";
 
 export type ErrorResponse = { error: string; code: ErrorCode; params?: Record<string, string> };

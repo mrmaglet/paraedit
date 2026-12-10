@@ -155,9 +155,9 @@ function directReferences(draft: MessageDraft): string[] {
 
 /**
  * The declarations a set of messages needs: the given ones, plus an input for
- * every name used but not declared, minus derived variables nothing uses any
- * more. (A stale derived variable makes the plugin write every language as a
- * variant array.)
+ * every name used but not declared, minus the variables nothing uses any more.
+ * (A stale derived variable makes the plugin write every language as a variant
+ * array; a stale input stays a required argument of the message function.)
  */
 export function settleDeclarations(declarations: Declaration[], messages: MessageDraft[]): Declaration[] {
   const used = new Set<string>();
@@ -170,7 +170,7 @@ export function settleDeclarations(declarations: Declaration[], messages: Messag
     for (const o of local.value.annotation?.options ?? []) if (o.value.type === "variable-reference") visit(o.value.name);
   };
   for (const m of messages) directReferences(m).forEach(visit);
-  const kept = declarations.filter((d) => d.type === "input-variable" || used.has(d.name));
+  const kept = declarations.filter((d) => used.has(d.name));
   const declared = new Set(kept.map((d) => d.name));
   const added = [...used].filter((n) => !declared.has(n)).map((name): Declaration => ({ type: "input-variable", name }));
   return [...kept, ...added];

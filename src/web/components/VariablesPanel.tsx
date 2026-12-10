@@ -1,10 +1,11 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import type { Declaration } from "../../shared/types.ts";
 import { expressionToText, selectorInfo } from "../../shared/message.ts";
 import { m } from "../i18n.ts";
 import { useStoredFlag } from "../state.ts";
 import { codeSnippet, type VariableInfo } from "../variables.ts";
-import { Check, ChevronDown, Copy, Eye } from "./icons.tsx";
+import { CopyButton } from "./CopyButton.tsx";
+import { ChevronDown, Eye } from "./icons.tsx";
 import { inputClass } from "./FormatEditor.tsx";
 
 /**
@@ -160,23 +161,4 @@ function TestValue(props: { info: VariableInfo; value: unknown; onValue: (value:
     default:
       return <input aria-label={label} value={String(value ?? "")} onChange={(e) => onValue(e.target.value)} className={`${inputClass} h-7 w-32`} />;
   }
-}
-
-function CopyButton(props: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className="inline-flex shrink-0 items-center gap-1 rounded px-1 text-muted hover:text-foreground"
-      onClick={() => {
-        void navigator.clipboard?.writeText(props.text).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1200);
-        });
-      }}
-    >
-      {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-      {copied ? m["vars.copied"]() : m["vars.copy"]()}
-    </button>
-  );
 }
