@@ -11,8 +11,9 @@ import { cellDraft, MessageField, replacePlaceholders } from "./MessageField.tsx
 import { VariablesPanel } from "./VariablesPanel.tsx";
 import { VariationPanel } from "./VariationPanel.tsx";
 import { VaryDialog } from "./VaryDialog.tsx";
+import { Stepper, type Position } from "./KeyList.tsx";
 import { Flag } from "./Flag.tsx";
-import { ArrowLeft, ArrowUpDown, Check, ChevronDown, ChevronUp, Copy, Grip } from "./icons.tsx";
+import { ArrowLeft, ArrowUpDown, Check, Copy, Grip } from "./icons.tsx";
 import { getLocale, languageName, m } from "../i18n.ts";
 
 /**
@@ -24,6 +25,10 @@ import { getLocale, languageName, m } from "../i18n.ts";
  */
 export function Record(props: {
   entry: Entry;
+  /** The key panel is beside the record, with the way to other keys. Without it the record has its own, and back to the table. */
+  besidePanel: boolean;
+  /** Puts the focus in the first gap when the key opens. */
+  autoFocus: boolean;
   issues: Issues;
   locales: string[];
   /** The record's own language order; languages not listed follow, the base language first. */
@@ -37,17 +42,18 @@ export function Record(props: {
   /** Every language of the project. */
   allLocales: string[];
   baseLocale: string;
-  /** 0-based place of the key in the table's rows, and their count; undefined when the key is not among them. */
-  position: { index: number; total: number } | undefined;
+  /** Undefined when the key is not among the keys listed. */
+  position: Position | undefined;
   /** Saves messages of the key in one or more languages, and optionally its variables. */
   onSaveMessages: (key: string, messages: Record<string, MessageDraft>, declarations?: Declaration[]) => Promise<Entry>;
+  /** Leaves the record, for the table or the key panel. */
   onClose: () => void;
   /** Opens the previous (-1) or next (1) key of the table. */
   onStep: (step: -1 | 1) => void;
   onScope: (scope: string) => void;
   onShowLocale: (locale: string) => void;
 }) {
-  const { entry, issues, locales, order, onOrder, sort, onSort, baseFirst, onBaseFirst, hiddenLocales, allLocales, baseLocale, position, onSaveMessages, onClose, onStep, onScope, onShowLocale } = props;
+  const { entry, besidePanel, autoFocus, issues, locales, order, onOrder, sort, onSort, baseFirst, onBaseFirst, hiddenLocales, allLocales, baseLocale, position, onSaveMessages, onClose, onStep, onScope, onShowLocale } = props;
   const formRef = useRef<HTMLDivElement>(null);
   const base = entry.cells[baseLocale];
   const segments = entry.key.split(".");
@@ -127,6 +133,7 @@ export function Record(props: {
 
   // A new key starts at its first gap, so stepping through "Missing" goes straight to the work.
   useEffect(() => {
+    if (!autoFocus) return;
     const gap = fields.find((l) => l !== baseLocale && (issues.missing.includes(l) || issues.empty.includes(l)));
     if (!gap) return;
     // Its first empty case, if it has variants.
@@ -136,7 +143,7 @@ export function Record(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.key]);
 
-  // Alt+↑/↓ step through the keys, Esc goes back to the table (a field takes Esc first while it has changes).
+  // Alt+↑/↓ step through the keys, Esc goes back to the table or the key panel (a field takes Esc first while it has changes).
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -166,48 +173,26 @@ export function Record(props: {
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto">
       {/* Labels have no leading (like the breadcrumb), so centring the boxes centres the text. */}
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-separator bg-background/95 px-4 py-2 backdrop-blur">
-        <Button size="sm" variant="ghost" onPress={onClose}>
-          <ArrowLeft className="size-3.5" />
-          <span className="btn-label">{m["record.back"]()}</span>
-        </Button>
+        {!besidePanel && (
+          <Button size="sm" variant="ghost" onPress={onClose}>
+            <ArrowLeft className="size-3.5" />
+            <span className="btn-label">{m["record.back"]()}</span>
+          </Button>
+        )}
         <KeyPath segments={segments} onScope={onScope} />
         <CopyKey entryKey={entry.key} />
         {entry.source && <span className="font-mono text-xs text-muted">{entry.source}</span>}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-3">
           <SortMenu sort={sort} onSort={onSort} baseFirst={baseFirst} onBaseFirst={onBaseFirst} />
-          {position && (
-            <span className="mr-1 text-xs text-muted tabular-nums">
-              {m["record.position"]({ index: position.index + 1, total: position.total })}
-            </span>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            isIconOnly
-            isDisabled={!canStep(-1)}
-            aria-label={m["record.previous"]()}
-            onPress={() => onStep(-1)}
-          >
-            <ChevronUp className="size-4" />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            isIconOnly
-            isDisabled={!canStep(1)}
-            aria-label={m["record.next"]()}
-            onPress={() => onStep(1)}
-          >
-            <ChevronDown className="size-4" />
-          </Button>
+          {!besidePanel && <Stepper position={position} onStep={onStep} />}
         </div>
       </div>
 
       <div ref={formRef} className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
-        {!position && <p className="rounded-md bg-surface-secondary px-3 py-2 text-xs text-muted">{m["record.not_in_list"]()}</p>}
+        {!besidePanel && !position && <p className="rounded-md bg-surface-secondary px-3 py-2 text-xs text-muted">{m["record.not_in_list"]()}</p>}
         <VariationPanel entry={entry} baseLocale={baseLocale} variables={variables} testValues={testValues} onChange={changeEverywhere} onVary={() => setVaryOpen(true)} />
         <VariablesPanel entryKey={entry.key} variables={variables} declarations={entry.declarations} values={testValues} onValue={setTestValue} />
         {fields.map((locale) => (
@@ -319,7 +304,7 @@ function SortMenu(props: { sort: RecordSort; onSort: (sort: RecordSort) => void;
   };
   return (
     <Dropdown>
-      <Button size="sm" variant="ghost" aria-label={m["record.sort_label"]()} className="mr-2">
+      <Button size="sm" variant="ghost" aria-label={m["record.sort_label"]()}>
         <ArrowUpDown className="size-3.5" />
         <span className="btn-label">{labels[sort]}</span>
       </Button>
@@ -408,7 +393,7 @@ function CopyKey(props: { entryKey: string }) {
 }
 
 /** Footer hints while a record is open. */
-export function RecordHints() {
+export function RecordHints(props: { besidePanel: boolean }) {
   return (
     <>
       <Kbd>
@@ -430,7 +415,7 @@ export function RecordHints() {
       <Kbd>
         <Kbd.Content>Esc</Kbd.Content>
       </Kbd>{" "}
-      {m["record.hint_back"]()}
+      {props.besidePanel ? m["record.hint_panel"]() : m["record.hint_back"]()}
     </>
   );
 }

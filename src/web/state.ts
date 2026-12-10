@@ -74,7 +74,7 @@ export type ViewState = {
   recordSort: RecordSort;
   /** The base language stays first in the record, whatever the sort. */
   recordBaseFirst: boolean;
-  /** Key open as a record (a form with a field per language); "" shows the table. */
+  /** Key open as a record (a form with a field per language); "" shows the table, or lets the key panel open its first key. */
   key: string;
 };
 
@@ -148,7 +148,7 @@ function serialize(state: ViewState): string {
 }
 
 /** View state kept in the URL hash, so a reload or a shared link shows the same view. */
-export function useViewState(): [ViewState, (patch: Partial<ViewState>) => void] {
+export function useViewState(): [ViewState, (patch: Partial<ViewState>, options?: { replace?: boolean }) => void] {
   const [state, setState] = useState<ViewState>(() => ({ ...DEFAULT, ...parse(location.hash) }));
   // The latest state, read by update() so history is written outside a setState updater:
   // React may run updaters twice (StrictMode), which pushed two history entries per navigation.
@@ -163,7 +163,7 @@ export function useViewState(): [ViewState, (patch: Partial<ViewState>) => void]
     return () => removeEventListener("hashchange", onHash);
   }, []);
 
-  const update = useCallback((patch: Partial<ViewState>) => {
+  const update = useCallback((patch: Partial<ViewState>, options?: { replace?: boolean }) => {
     const current = stateRef.current;
     const next = { ...current, ...patch };
     // A different selection of rows starts on its first page. (Not for group
@@ -175,10 +175,11 @@ export function useViewState(): [ViewState, (patch: Partial<ViewState>) => void]
     const hash = serialize(next);
     // Scope changes and opening or closing a record are navigation (back button works); typing is not.
     // Stepping from one record to the next is not: back goes to the table.
+    // Nor is what the app does by itself (replace).
     const navigates =
       (patch.scope !== undefined && patch.scope !== current.scope) ||
       (patch.key !== undefined && !patch.key !== !current.key);
-    const method = navigates ? "pushState" : "replaceState";
+    const method = navigates && !options?.replace ? "pushState" : "replaceState";
     history[method](null, "", hash || location.pathname + location.search);
     stateRef.current = next;
     setState(next);

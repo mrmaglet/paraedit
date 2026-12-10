@@ -33,6 +33,21 @@ export const PanelLeft = (p: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+/** The keys as a table. */
+export const TableView = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M3 9h18M3 15h18M12 3v18" />
+  </svg>
+);
+
+/** The keys as a list, in the key panel. */
+export const KeyPanelView = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13" />
+  </svg>
+);
+
 export const Copy = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base(p)}>
     <rect width="14" height="14" x="8" y="8" rx="2" />

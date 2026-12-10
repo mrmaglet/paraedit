@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Breadcrumbs, Button, Kbd, SearchField, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import {
   buildTree,
@@ -17,8 +17,9 @@ import {
 import { checkKey, indexKeys, normalizeKey } from "../shared/create.ts";
 import type { CreateRequest, Declaration, Entry, MessageDraft } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
-import { moveLocale, orderLocales, useStoredFlag, useViewState, withColumnFilter, withGroupFilter, type Filter } from "./state.ts";
+import { moveLocale, orderLocales, useStoredFlag, useViewState, withColumnFilter, withGroupFilter, type Filter, type ViewState } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
+import { KeyList } from "./components/KeyList.tsx";
 import { Record, RecordHints } from "./components/Record.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { LanguageMenu } from "./components/LanguageMenu.tsx";
@@ -27,13 +28,14 @@ import { Flag } from "./components/Flag.tsx";
 import { Pager } from "./components/Pager.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
-import { Folder, PanelLeft, Plus } from "./components/icons.tsx";
+import { Folder, KeyPanelView, PanelLeft, Plus, TableView } from "./components/icons.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
   const { catalog, error, connection, lastExternalReload, save, create } = useCatalog();
   const [view, setView] = useViewState();
   const searchRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const query = useDeferredValue(view.query);
   const groupQueries = useDeferredValue(view.groups);
   const groupsKey = JSON.stringify(view.groups);
@@ -42,6 +44,9 @@ export function App() {
   // The filter fields in each group's header row; can be hidden as they are busy to look at.
   const [groupFields, setGroupFields] = useStoredFlag("groupFilterFields", true);
   const [sidebarOpen, setSidebarOpen] = useStoredFlag("sidebar", true);
+  // Chosen by the user: the keys in a panel with one of them open beside it, or in a table (which opens a
+  // key on a page of its own). Nothing but the buttons for it changes this.
+  const [keyPanel, setKeyPanel] = useStoredFlag("keyPanel", false);
   const [filesOpen, setFilesOpen] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
@@ -158,6 +163,7 @@ export function App() {
 
   // The record: one key as a form. Its neighbours are the table's rows, across pages.
   const listed = useMemo(() => units.flatMap((unit) => (unit.item ? [unit.item] : [])), [units]);
+  const listedRows = useMemo(() => toRows(units.filter((unit) => unit.item)), [units]);
   const record = useMemo(() => {
     if (!view.key) return undefined;
     const item = analysed.find(({ entry }) => entry.key === view.key);
@@ -167,12 +173,55 @@ export function App() {
   }, [view.key, analysed, listed]);
   // The table comes back on the page of the record it was left at, with its row focused.
   const returnTo = useRef<string>(undefined);
-  const openRecord = useCallback((key: string) => setView({ key }), [setView]);
-  const closeRecord = () => {
+  // The row last worked in, which the panel opens at if it is on the page (or else at the page's first).
+  const lastRow = useRef<string>(undefined);
+  // A key opened by the panel itself, or by switching to it, doesn't take the focus.
+  const [unfocused, setUnfocused] = useState<string>();
+  const openRecord = useCallback(
+    (key: string, patch: Partial<ViewState> = {}) => {
+      setUnfocused(undefined);
+      setView({ ...patch, key });
+    },
+    [setView],
+  );
+  const stepRecord = (step: -1 | 1) => {
+    const next = record?.position && listed[record.position.index + step];
+    if (next) openRecord(next.entry.key);
+  };
+  // The panel always has a key open beside it when there is one: the first, until another is chosen.
+  // (Not while the list is behind the search being typed.)
+  const settled = query === view.query && groupQueries === view.groups && columnQueries === view.columns;
+  const firstKey = keyPanel && !record && settled ? listed[0]?.entry.key : undefined;
+  useLayoutEffect(() => {
+    if (firstKey === undefined) return;
+    setUnfocused(firstKey);
+    setView({ key: firstKey }, { replace: true });
+  }, [firstKey, setView]);
+  /**
+   * Changes which keys are shown, where they are shown: an open record gives way to
+   * the table, while the panel only changes its list (and its key, unless that is kept).
+   */
+  const browse = (patch: Partial<ViewState>, keepKey = true) => {
+    returnTo.current = undefined;
+    setView({ ...patch, ...(keyPanel && keepKey ? {} : { key: "" }) });
+  };
+  const openFolder = (scope: string, patch: Partial<ViewState> = {}) =>
+    browse({ scope, ...patch }, !!record?.position && inScope(record.entry.key, scope, view.recursive));
+  const showTable = () => {
     const key = view.key;
-    returnTo.current = key;
-    const at = units.findIndex((unit) => unit.item?.entry.key === key);
-    setView({ key: "", ...(view.size && at !== -1 ? { page: Math.floor(at / view.size) + 1 } : {}) });
+    returnTo.current = key || returnTo.current;
+    const at = key ? units.findIndex((unit) => unit.item?.entry.key === key) : -1;
+    setKeyPanel(false);
+    // The choice of table or panel is not in the history, so switching is no step in it.
+    setView({ key: "", ...(view.size && at !== -1 ? { page: Math.floor(at / view.size) + 1 } : {}) }, { replace: keyPanel });
+  };
+  const showPanel = () => {
+    setKeyPanel(true);
+    if (record) return;
+    const keys = rows.flatMap((row) => (row.type === "entry" ? [row.entry.key] : []));
+    const key = keys.find((k) => k === lastRow.current) ?? keys[0] ?? "";
+    setUnfocused(key);
+    setView({ key }, { replace: true });
   };
 
   const setGroupFilter = useCallback(
@@ -206,7 +255,7 @@ export function App() {
   }, [tree]);
   const queryNamespace = view.query.trim().replace(/\.$/, "");
   const openableNamespace = namespaces.has(queryNamespace) && queryNamespace !== view.scope ? queryNamespace : undefined;
-  const openNamespace = () => openableNamespace && setView({ scope: openableNamespace, query: "" });
+  const openNamespace = () => openableNamespace && openFolder(openableNamespace, { query: "" });
 
   const onSave = useCallback(
     async (key: string, locale: string, text: string) => {
@@ -244,10 +293,10 @@ export function App() {
     setAdding(undefined);
     const first = keys[0];
     if (!first) return;
-    if (view.key) return setView({ key: first });
-    if (!keys.every((key) => inScope(key, view.scope, view.recursive))) {
-      setView({ scope: parentOf(first), query: "", filter: "all", groups: {}, columns: {} });
-    }
+    const elsewhere = !keys.every((key) => inScope(key, view.scope, view.recursive));
+    const patch: Partial<ViewState> = elsewhere ? { scope: parentOf(first), query: "", filter: "all", groups: {}, columns: {} } : {};
+    if (keyPanel || view.key) return openRecord(first, patch);
+    if (elsewhere) setView(patch);
     // Once the dialog is gone and has let go of the focus.
     setTimeout(() => setReveal(first), 350);
   };
@@ -304,6 +353,37 @@ export function App() {
   const scopeSegments = view.scope ? view.scope.split(".") : [];
   const projectName = catalog.projectPath.split(/[\\/]/).slice(-2).join("/");
 
+  // No keys to show, in either view.
+  const emptyState = onlyInSubfolders ? (
+    <div className="grid flex-1 place-items-center p-8 text-center text-muted">
+      <div>
+        <p className="mb-3">{m["empty.only_in_subfolders"]()}</p>
+        <Button variant="secondary" size="sm" onPress={() => setView({ recursive: true })}>
+          <span className="btn-label">{m["tree.include_subfolders"]()}</span>
+        </Button>
+      </div>
+    </div>
+  ) : (
+    <div className="grid flex-1 place-items-center p-8 text-center text-muted">
+      <div>
+        <p className="mb-3">{catalog.entries.length ? m["empty.no_match"]() : m["create.no_keys"]()}</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {catalog.entries.length > 0 && (
+            <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {}, columns: {} })}>
+              <span className="btn-label">{m["empty.clear"]()}</span>
+            </Button>
+          )}
+          {(creatable || catalog.entries.length === 0) && (
+            <Button size="sm" onPress={() => setAdding(creatable ?? "")}>
+              <Plus className="size-3.5" />
+              <span className="btn-label">{creatable ? m["create.create_named"]({ key: creatable }) : m["create.add"]()}</span>
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-separator px-4 py-2.5">
@@ -317,7 +397,7 @@ export function App() {
         <SearchField
           aria-label={m["header.search_label"]()}
           value={view.query}
-          onChange={(query) => setView({ query })}
+          onChange={(query) => browse({ query })}
           onKeyDown={(e) => {
             if (e.key === "Escape" && !view.query) searchRef.current?.blur();
             if (e.key === "Enter" && openableNamespace) openNamespace();
@@ -344,7 +424,7 @@ export function App() {
           selectedKeys={[view.filter]}
           onSelectionChange={(keys) => {
             const [first] = [...keys];
-            if (first) setView({ filter: first as Filter });
+            if (first) browse({ filter: first as Filter }, !!record && passesFilter(record.issues, first as Filter));
           }}
           size="sm"
         >
@@ -444,16 +524,16 @@ export function App() {
               tree={tree}
               scope={view.scope}
               locales={locales}
-              onScope={(scope) => setView({ scope })}
+              onScope={openFolder}
               recursive={view.recursive}
-              onRecursive={(recursive) => setView({ recursive })}
+              onRecursive={(recursive) => browse({ recursive })}
               onAdd={addIn}
             />
           </div>
         </aside>
 
         <main className="flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center gap-3 border-b border-separator px-4 py-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-4 py-2">
             <button
               type="button"
               aria-expanded={sidebarOpen}
@@ -465,7 +545,24 @@ export function App() {
             >
               <PanelLeft className="size-4" />
             </button>
-            <Breadcrumbs onAction={(key) => setView({ scope: String(key) === "__root" ? "" : String(key) })}>
+            <ToggleButtonGroup
+              aria-label={m["toolbar.view_label"]()}
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={[keyPanel ? "panel" : "table"]}
+              size="sm"
+            >
+              {/* Pressed while it is the choice, it goes from an open key back to the table. */}
+              <ToggleButton id="table" className="h-7 gap-1.5 text-xs" onPress={showTable}>
+                <TableView className="size-3.5" />
+                <span className="btn-label">{m["toolbar.view_table"]()}</span>
+              </ToggleButton>
+              <ToggleButton id="panel" className="h-7 gap-1.5 text-xs" onPress={showPanel}>
+                <KeyPanelView className="size-3.5" />
+                <span className="btn-label">{m["toolbar.view_panel"]()}</span>
+              </ToggleButton>
+            </ToggleButtonGroup>
+            <Breadcrumbs onAction={(key) => openFolder(String(key) === "__root" ? "" : String(key))}>
               <Breadcrumbs.Item id="__root">{m["tree.all_keys"]()}</Breadcrumbs.Item>
               {scopeSegments.map((segment, i) => {
                 // The key must follow the id: react-aria refuses to change an item's id in place.
@@ -505,14 +602,14 @@ export function App() {
                       className="rounded-full px-1 text-muted hover:bg-default hover:text-foreground"
                       aria-label={m["toolbar.remove_group_filter"]({ path: path || m["grid.root_level"]() })}
                       title={m["toolbar.remove_group_filter"]({ path: path || m["grid.root_level"]() })}
-                      onClick={() => setGroupFilter(path, column, "")}
+                      onClick={() => browse({ groups: withGroupFilter(view.groups, path, column, "") })}
                     >
                       ×
                     </button>
                   </span>
                 ))}
                 {groupFilters.length > 1 && (
-                  <Button size="sm" variant="ghost" className="h-6 min-w-0 px-2 text-xs" onPress={() => setView({ groups: {} })}>
+                  <Button size="sm" variant="ghost" className="h-6 min-w-0 px-2 text-xs" onPress={() => browse({ groups: {} })}>
                     <span className="btn-label">{m["toolbar.clear_group_filters"]()}</span>
                   </Button>
                 )}
@@ -526,7 +623,7 @@ export function App() {
               size="sm"
               className="h-7 text-xs"
               isSelected={view.grouped}
-              onChange={(grouped) => setView({ grouped })}
+              onChange={(grouped) => browse({ grouped })}
             >
               <span className="btn-label">{m["toolbar.group_by_folder"]()}</span>
             </ToggleButton>
@@ -543,88 +640,93 @@ export function App() {
             </div>
           )}
 
-          {record ? (
-            <Record
-              entry={record.entry}
-              issues={record.issues}
-              locales={locales}
-              order={view.recordOrder}
-              // Dragging a field makes the order the record's own again.
-              onOrder={(recordOrder) => setView({ recordOrder, recordSort: "custom" })}
-              sort={view.recordSort}
-              onSort={(recordSort) => setView({ recordSort })}
-              baseFirst={view.recordBaseFirst}
-              onBaseFirst={(recordBaseFirst) => setView({ recordBaseFirst })}
-              hiddenLocales={ordered.filter((l) => !locales.includes(l))}
-              allLocales={catalog.locales}
-              baseLocale={catalog.baseLocale}
-              position={record.position}
-              onSaveMessages={onSaveMessages}
-              onClose={closeRecord}
-              onStep={(step) => {
-                const next = record.position && listed[record.position.index + step];
-                if (next) setView({ key: next.entry.key });
-              }}
-              onScope={(scope) => setView({ scope, key: "" })}
-              onShowLocale={(locale) => setView({ hidden: view.hidden.filter((l) => l !== locale) })}
-            />
-          ) : rows.length > 0 ? (
-            <Grid
-              key={page}
-              rows={rows}
-              locales={locales}
-              baseLocale={catalog.baseLocale}
-              scope={view.scope}
-              onScope={(scope) => setView({ scope })}
-              onSave={onSave}
-              onSaveMessages={onSaveMessages}
-              sort={sort}
-              onSort={onSort}
-              groupSort={view.groupSort}
-              onGroupSort={() => setView({ groupSort: view.groupSort === "asc" ? "desc" : "asc" })}
-              groupFilters={view.groups}
-              onGroupFilter={setGroupFilter}
-              groupFilterFields={groupFields}
-              columnFilters={view.columns}
-              onColumnFilter={setColumnFilter}
-              onMoveLocale={onMoveLocale}
-              onOpen={openRecord}
-              initialKey={returnTo.current}
-              onAdd={addIn}
-              revealKey={reveal}
-              onRevealed={onRevealed}
-            />
-          ) : onlyInSubfolders ? (
-            <div className="grid flex-1 place-items-center p-8 text-center text-muted">
-              <div>
-                <p className="mb-3">{m["empty.only_in_subfolders"]()}</p>
-                <Button variant="secondary" size="sm" onPress={() => setView({ recursive: true })}>
-                  <span className="btn-label">{m["tree.include_subfolders"]()}</span>
-                </Button>
+          {keyPanel || record ? (
+            <div className="@container flex min-h-0 flex-1 flex-col">
+              <div className="flex min-h-0 flex-1 flex-col @3xl:flex-row">
+                {keyPanel && (
+                  <KeyList
+                    ref={panelRef}
+                    rows={listedRows}
+                    current={record?.entry.key}
+                    position={record?.position}
+                    onOpen={openRecord}
+                    onStep={stepRecord}
+                    grouped={view.grouped}
+                    sort={sort}
+                    // Key order is what the table has without a sort.
+                    onSort={(dir) => setView({ sort: dir === "asc" ? undefined : { column: "key", dir } })}
+                    groupSort={view.groupSort}
+                    onGroupSort={(groupSort) => setView({ groupSort })}
+                  />
+                )}
+                {record ? (
+                  <Record
+                    entry={record.entry}
+                    besidePanel={keyPanel}
+                    autoFocus={record.entry.key !== unfocused}
+                    issues={record.issues}
+                    locales={locales}
+                    order={view.recordOrder}
+                    // Dragging a field makes the order the record's own again.
+                    onOrder={(recordOrder) => setView({ recordOrder, recordSort: "custom" })}
+                    sort={view.recordSort}
+                    onSort={(recordSort) => setView({ recordSort })}
+                    baseFirst={view.recordBaseFirst}
+                    onBaseFirst={(recordBaseFirst) => setView({ recordBaseFirst })}
+                    hiddenLocales={ordered.filter((l) => !locales.includes(l))}
+                    allLocales={catalog.locales}
+                    baseLocale={catalog.baseLocale}
+                    position={record.position}
+                    onSaveMessages={onSaveMessages}
+                    onClose={keyPanel ? () => panelRef.current?.querySelector<HTMLElement>("[aria-current]")?.focus() : showTable}
+                    onStep={stepRecord}
+                    onScope={openFolder}
+                    onShowLocale={(locale) => setView({ hidden: view.hidden.filter((l) => l !== locale) })}
+                  />
+                ) : (
+                  listed.length === 0 && emptyState
+                )}
               </div>
+            </div>
+          ) : rows.length > 0 ? (
+            <div
+              className="contents"
+              onFocusCapture={(e) => {
+                const key = e.target.closest<HTMLElement>("[data-key]")?.dataset["key"];
+                if (key) lastRow.current = key;
+              }}
+            >
+              <Grid
+                key={page}
+                rows={rows}
+                locales={locales}
+                baseLocale={catalog.baseLocale}
+                scope={view.scope}
+                onScope={(scope) => setView({ scope })}
+                onSave={onSave}
+                onSaveMessages={onSaveMessages}
+                sort={sort}
+                onSort={onSort}
+                groupSort={view.groupSort}
+                onGroupSort={() => setView({ groupSort: view.groupSort === "asc" ? "desc" : "asc" })}
+                groupFilters={view.groups}
+                onGroupFilter={setGroupFilter}
+                groupFilterFields={groupFields}
+                columnFilters={view.columns}
+                onColumnFilter={setColumnFilter}
+                onMoveLocale={onMoveLocale}
+                onOpen={openRecord}
+                initialKey={returnTo.current}
+                onAdd={addIn}
+                revealKey={reveal}
+                onRevealed={onRevealed}
+              />
             </div>
           ) : (
-            <div className="grid flex-1 place-items-center p-8 text-center text-muted">
-              <div>
-                <p className="mb-3">{catalog.entries.length ? m["empty.no_match"]() : m["create.no_keys"]()}</p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {catalog.entries.length > 0 && (
-                    <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {}, columns: {} })}>
-                      <span className="btn-label">{m["empty.clear"]()}</span>
-                    </Button>
-                  )}
-                  {(creatable || catalog.entries.length === 0) && (
-                    <Button size="sm" onPress={() => setAdding(creatable ?? "")}>
-                      <Plus className="size-3.5" />
-                      <span className="btn-label">{creatable ? m["create.create_named"]({ key: creatable }) : m["create.add"]()}</span>
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
+            emptyState
           )}
 
-          {!record && units.length > 0 && (
+          {!keyPanel && !record && units.length > 0 && (
             <Pager
               total={units.length}
               size={view.size}
@@ -661,8 +763,8 @@ export function App() {
         {lastExternalReload && <span>{m["footer.reloaded"]({ time: lastExternalReload.toLocaleTimeString(getLocale()) })}</span>}
         {error && <span className="text-danger">{describe(error)}</span>}
         <span className="ml-auto hidden lg:inline">
-          {record ? (
-            <RecordHints />
+          {keyPanel || record ? (
+            <RecordHints besidePanel={keyPanel} />
           ) : (
             <>
           <Kbd>
@@ -716,7 +818,7 @@ export function App() {
         onDone={onCreated}
         onOpenKey={(key) => {
           setAdding(undefined);
-          setView({ key });
+          openRecord(key);
         }}
       />
       <FilesDialog isOpen={filesOpen} onOpenChange={setFilesOpen} />

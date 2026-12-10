@@ -2,6 +2,15 @@
 
 The details behind the [README](../README.md): search syntax, adding keys, message files, message syntax and variants.
 
+## Table or key panel
+
+The buttons above the keys choose how you browse them. The browser remembers the choice, and nothing else changes it.
+
+- **Table** – a row per key and a column per language. Click a key's name, or press <kbd>Alt</kbd>+<kbd>Enter</kbd> in one of its cells, to open it on a page of its own; <kbd>Esc</kbd> goes back to its row. Choosing a folder, searching or filtering also goes back to the table.
+- **Key panel** – a list of the keys, with the open one beside it in all its languages. Folders, search and filters change the list, and its heading opens a menu that sorts the folders and the keys. <kbd>Esc</kbd> goes to the list, where <kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Enter</kbd> pick another key.
+
+In both, <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> opens the previous or next key.
+
 ## Searching
 
 Terms are separated by spaces, and all of them must match. Matching ignores case.
