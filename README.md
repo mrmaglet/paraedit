@@ -1,26 +1,28 @@
-# paraedit
+# paraglide-editor
 
 **Edit your [Paraglide JS](https://inlang.com/m/gerre34r/library-inlang-paraglideJs) translations in a table instead of in JSON.**
 
-paraedit is a web GUI that runs locally in your project. Every key is a row, every language is a column, and edits are saved straight to your message files. No account, no cloud, nothing to deploy.
+paraglide-editor is a web GUI that runs locally in your project. Every key is a row, every language is a column, and edits are saved straight to your message files. No account, no cloud, nothing to deploy.
 
-![The paraedit table: one row per key, one column per language, with a missing German text highlighted](docs/screenshots/table.png)
+> Unofficial community tool. Not affiliated with or endorsed by Paraglide JS, inlang or General Translation.
+
+![The paraglide-editor table: one row per key, one column per language, with a missing German text highlighted](docs/screenshots/table.png)
 
 ## Quick start
 
 You need Node.js 22 or later and a project that already uses Paraglide. Install from GitHub (prebuilt, no build step):
 
 ```sh
-npm i -D github:mrmaglet/paraedit#dist
+npm i -D github:mrmaglet/paraglide-editor#dist
 # or
-bun add -d github:mrmaglet/paraedit#dist
+bun add -d github:mrmaglet/paraglide-editor#dist
 ```
 
 Add a script to your `package.json`:
 
 ```json
 "scripts": {
-  "translations": "paraedit"
+  "translations": "paraglide-editor"
 }
 ```
 
@@ -30,15 +32,15 @@ Run it, and your browser opens at `http://localhost:4747`:
 npm run translations
 ```
 
-> **Coming soon to npm:** `npm i -D paraedit`, or `npx paraedit` without installing.
+> **Coming soon to npm:** `npm i -D paraglide-editor`, or `npx paraglide-editor` without installing.
 
 ## Configuration
 
-paraedit has no config file of its own. It reads the same `project.inlang/settings.json` as Paraglide, so a standard setup works as it is.
+paraglide-editor has no config file of its own. It reads the same `project.inlang/settings.json` as Paraglide, so a standard setup works as it is.
 
 ### Your files are somewhere else
 
-paraedit follows the `pathPattern` in your settings, whatever the files and folders are called:
+paraglide-editor follows the `pathPattern` in your settings, whatever the files and folders are called:
 
 ```jsonc
 // project.inlang/settings.json
@@ -70,7 +72,7 @@ You can also do this in the GUI. **Files** shows what is linked, suggests messag
 
 ### Your inlang project is somewhere else
 
-paraedit finds any `*.inlang` folder in the current folder or up to four levels below. If there are several, as in a monorepo, point to the one you want:
+paraglide-editor finds any `*.inlang` folder in the current folder or up to four levels below. If there are several, as in a monorepo, point to the one you want:
 
 ```sh
 npm run translations -- --project apps/web/project.inlang
@@ -151,7 +153,7 @@ bun run build      # dist/cli.js (Node) + dist/web (static UI)
 node dist/cli.js --project example
 ```
 
-`bun run dev` edits a gitignored copy of `example/` in `.dev/example/`, so the committed example (used by the tests and CI) stays untouched. The copy survives restarts; `bun run dev:reset` starts over from `example/`. Running `bun src/cli.ts` in the repo root opens paraedit's own UI translations instead.
+`bun run dev` edits a gitignored copy of `example/` in `.dev/example/`, so the committed example (used by the tests and CI) stays untouched. The copy survives restarts; `bun run dev:reset` starts over from `example/`. Running `bun src/cli.ts` in the repo root opens paraglide-editor's own UI translations instead.
 
 CI (`.github/workflows/ci.yml`) type-checks and tests the code, builds it with Node, and smoke-tests `dist/cli.js` under Node. On every push to `main`, `.github/workflows/dist-branch.yml` commits the build to the `dist` branch, which is what installs from GitHub use.
 

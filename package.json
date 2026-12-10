@@ -1,11 +1,11 @@
 {
-  "name": "paraedit",
+  "name": "paraglide-editor",
   "version": "0.1.0",
   "description": "Local web GUI for editing Paraglide JS / inlang translations in a searchable table",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "paraedit": "dist/cli.js"
+    "paraglide-editor": "dist/cli.js"
   },
   "files": [
     "dist"
@@ -15,10 +15,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mrmaglet/paraedit.git"
+    "url": "git+https://github.com/mrmaglet/paraglide-editor.git"
   },
-  "homepage": "https://github.com/mrmaglet/paraedit#readme",
-  "bugs": "https://github.com/mrmaglet/paraedit/issues",
+  "homepage": "https://github.com/mrmaglet/paraglide-editor#readme",
+  "bugs": "https://github.com/mrmaglet/paraglide-editor/issues",
   "keywords": [
     "paraglide",
     "inlang",

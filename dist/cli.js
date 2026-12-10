@@ -253,7 +253,7 @@ function patternToText(pattern) {
 	return pattern.map(nodeToText).join("");
 }
 /**
-* True when paraedit can write the pattern back as it is: everything the
+* True when paraglide-editor can write the pattern back as it is: everything the
 * message-format plugin can serialize. Literal arguments (`{|x| :fn}`), which
 * other plugins may create, can't be.
 */
@@ -548,7 +548,7 @@ async function formatWithProjectPrettier(file) {
 		if (formatted !== source) fs.writeFileSync(file, formatted);
 		return true;
 	} catch (error) {
-		console.warn(`paraedit: could not run Prettier on ${file}: ${String(error)}`);
+		console.warn(`paraglide-editor: could not run Prettier on ${file}: ${String(error)}`);
 		return false;
 	}
 }
@@ -657,7 +657,7 @@ var ProjectStore = class {
 	#catalog;
 	#revision = 0;
 	#queue = Promise.resolve();
-	/** File contents as paraedit last read or wrote them, to tell our own writes from others'. */
+	/** File contents as paraglide-editor last read or wrote them, to tell our own writes from others'. */
 	#snapshot = /* @__PURE__ */ new Map();
 	constructor(projectPath) {
 		this.projectPath = path.resolve(projectPath);
@@ -673,7 +673,7 @@ var ProjectStore = class {
 	load() {
 		return this.#enqueue(() => this.#load());
 	}
-	/** Reloads if a watched file differs from what paraedit last saw. Resolves true if it reloaded. */
+	/** Reloads if a watched file differs from what paraglide-editor last saw. Resolves true if it reloaded. */
 	reloadIfChanged() {
 		return this.#enqueue(async () => {
 			if (this.#snapshotMatchesDisk()) return false;
@@ -731,7 +731,7 @@ var ProjectStore = class {
 		const sources = [];
 		try {
 			for (const pattern of patterns) {
-				const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paraedit-"));
+				const temp = fs.mkdtempSync(path.join(os.tmpdir(), "paraglide-editor-"));
 				const dir = path.join(temp, "project.inlang");
 				fs.mkdirSync(dir);
 				const cache = path.join(this.projectPath, "cache");
@@ -935,7 +935,7 @@ var ProjectStore = class {
 			const declarationsOf = new Map(bundles.map((b) => [b.id, b.declarations ?? []]));
 			for (const id of bundleIds) {
 				if (entries.has(id)) {
-					errors.push(`The key "${id}" is in the files of both ${entries.get(id).source} and ${source.pattern}; paraedit edits the first.`);
+					errors.push(`The key "${id}" is in the files of both ${entries.get(id).source} and ${source.pattern}; paraglide-editor edits the first.`);
 					continue;
 				}
 				const declarations = declarationsOf.get(id) ?? [];
@@ -1653,7 +1653,7 @@ function isLocalRequest(req) {
 function serveStatic(webDir, pathname, res) {
 	if (!webDir || !fs.existsSync(path.join(webDir, "index.html"))) {
 		res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-		res.end("paraedit: the UI is not built. Run `bun run build`, or `bun run dev` for development.\n");
+		res.end("paraglide-editor: the UI is not built. Run `bun run build`, or `bun run dev` for development.\n");
 		return;
 	}
 	const requested = path.normalize(path.join(webDir, decodeURIComponent(pathname)));
@@ -1707,10 +1707,10 @@ function listen(server, port, host, attempts) {
 	});
 }
 // src/cli.ts
-var HELP = `paraedit – edit Paraglide JS translations in a table in your browser
+var HELP = `paraglide-editor – edit Paraglide JS translations in a table in your browser
 
 Usage:
-  paraedit [--project <path>] [--port <number>] [--no-open]
+  paraglide-editor [--project <path>] [--port <number>] [--no-open]
 
 Options:
   -p, --project <path>  The project.inlang folder (or a folder containing it).
@@ -1745,18 +1745,18 @@ async function main() {
 	const projectPath = values.project ? resolveProjectArg(values.project) : findProject(process.cwd());
 	const port = values.port === void 0 ? 4747 : Number(values.port);
 	if (!Number.isInteger(port) || port < 0 || port > 65535) fail(`Invalid port: ${values.port}`);
-	console.log(`paraedit: loading ${path.relative(process.cwd(), projectPath) || projectPath}`);
+	console.log(`paraglide-editor: loading ${path.relative(process.cwd(), projectPath) || projectPath}`);
 	const store = new ProjectStore(projectPath);
 	const catalog = await store.load();
-	for (const error of catalog.errors) console.warn(`paraedit: inlang warning: ${error}`);
+	for (const error of catalog.errors) console.warn(`paraglide-editor: inlang warning: ${error}`);
 	const here = path.dirname(fileURLToPath(import.meta.url));
 	const server = await startServer({
 		store,
 		webDir: path.join(here, "web"),
 		port
 	});
-	console.log(`paraedit: ${catalog.entries.length} keys, ${catalog.locales.join(", ")}`);
-	console.log(`paraedit: running at ${server.url}  (Ctrl+C to quit)`);
+	console.log(`paraglide-editor: ${catalog.entries.length} keys, ${catalog.locales.join(", ")}`);
+	console.log(`paraglide-editor: running at ${server.url}  (Ctrl+C to quit)`);
 	if (!values["no-open"]) openBrowser(server.url);
 	const shutdown = () => {
 		Promise.all([server.close(), store.close()]).finally(() => process.exit(0));
@@ -1812,10 +1812,10 @@ function openBrowser(url) {
 			stdio: "ignore",
 			detached: true
 		});
-		child.on("error", () => console.log(`paraedit: open ${url} in your browser`));
+		child.on("error", () => console.log(`paraglide-editor: open ${url} in your browser`));
 		child.unref();
 	} catch {
-		console.log(`paraedit: open ${url} in your browser`);
+		console.log(`paraglide-editor: open ${url} in your browser`);
 	}
 }
 function readVersion() {
@@ -1823,11 +1823,11 @@ function readVersion() {
 	return JSON.parse(fs.readFileSync(file, "utf8")).version;
 }
 function fail(message) {
-	console.error(`paraedit: ${message}`);
+	console.error(`paraglide-editor: ${message}`);
 	process.exit(1);
 }
 main().catch((error) => {
-	console.error("paraedit:", error);
+	console.error("paraglide-editor:", error);
 	process.exit(1);
 });
 export {};
