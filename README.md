@@ -90,6 +90,7 @@ npm run translations -- --project apps/web/project.inlang
 | --- | --- |
 | **Table editing** | Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> goes to the next language. |
 | **Full-page editing** | Open a key with <kbd>Alt</kbd>+<kbd>Enter</kbd> to see all its languages, variables and previews on one page. |
+| **Table or key panel** | Browse the keys in a table, or in a panel with the open key beside it. |
 | **New keys** | Press <kbd>N</kbd>, or <kbd>+</kbd> on a folder or key. Write `admin.newarea.buttons` and the levels are created for you, or paste a whole list from a spreadsheet. |
 | **Sort** | By key or by any language, within folders or as one flat list. Drag columns to reorder them. |
 | **Filter** | Per column, per folder, or only keys with missing translations or warnings. |
