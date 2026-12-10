@@ -452,9 +452,9 @@ function directReferences(draft) {
 }
 /**
 * The declarations a set of messages needs: the given ones, plus an input for
-* every name used but not declared, minus derived variables nothing uses any
-* more. (A stale derived variable makes the plugin write every language as a
-* variant array.)
+* every name used but not declared, minus the variables nothing uses any more.
+* (A stale derived variable makes the plugin write every language as a variant
+* array; a stale input stays a required argument of the message function.)
 */
 function settleDeclarations(declarations, messages) {
 	const used = /* @__PURE__ */ new Set();
@@ -467,7 +467,7 @@ function settleDeclarations(declarations, messages) {
 		for (const o of local.value.annotation?.options ?? []) if (o.value.type === "variable-reference") visit(o.value.name);
 	};
 	for (const m of messages) directReferences(m).forEach(visit);
-	const kept = declarations.filter((d) => d.type === "input-variable" || used.has(d.name));
+	const kept = declarations.filter((d) => used.has(d.name));
 	const declared = new Set(kept.map((d) => d.name));
 	const added = [...used].filter((n) => !declared.has(n)).map((name) => ({
 		type: "input-variable",
@@ -634,6 +634,69 @@ function checkKey(key, index) {
 		overFolder: index.folders.get(key) ?? 0
 	};
 }
+// src/shared/json.ts
+/**
+* Finds a message in a message file and returns it exactly as it is written there:
+* the property with its name, in the file's own formatting, moved to the left margin.
+* The key's levels can be nested, dotted names, or a mix of both.
+*/
+function findMessage(json, key) {
+	try {
+		JSON.parse(json);
+	} catch {
+		return;
+	}
+	let at = 0;
+	let found;
+	const space = () => {
+		while (/\s/.test(json[at] ?? "")) at++;
+	};
+	const string = () => {
+		const start = at++;
+		while (json[at] !== "\"") at += json[at] === "\\" ? 2 : 1;
+		return JSON.parse(json.slice(start, ++at));
+	};
+	/** Moves past a value. `path` is its dotted key; undefined inside a message's own structure. */
+	const value = (path) => {
+		space();
+		const open = json[at];
+		if (open === "\"") string();
+		else if (open === "{" || open === "[") {
+			const close = open === "{" ? "}" : "]";
+			at++;
+			space();
+			while (json[at] !== close) {
+				if (open === "[") value(void 0);
+				else {
+					const start = at;
+					const name = string();
+					space();
+					at++;
+					space();
+					const child = path === void 0 ? void 0 : path ? `${path}.${name}` : name;
+					const folder = json[at] === "{";
+					value(child);
+					if (child === key && !folder) found = {
+						start,
+						end: at
+					};
+				}
+				space();
+				if (json[at] === ",") at++;
+				space();
+			}
+			at++;
+		} else while (/[^\s,\]}]/.test(json[at] ?? " ")) at++;
+	};
+	value("");
+	if (!found) return void 0;
+	const before = json.slice(0, found.start);
+	const indent = /^[ \t]*/.exec(before.slice(before.lastIndexOf("\n") + 1))[0];
+	return {
+		text: json.slice(found.start, found.end).split(/\r?\n/).map((line, i) => i > 0 && line.startsWith(indent) ? line.slice(indent.length) : line).join("\n"),
+		line: before.split("\n").length
+	};
+}
 // src/server/project.ts
 /** A request the user can fix; `code` and `params` let the UI translate it. */
 var UserError = class extends Error {
@@ -651,6 +714,8 @@ var UserError = class extends Error {
 */
 var ProjectStore = class {
 	projectPath;
+	/** Called when changes made by others were read from disk, once the catalog has them. */
+	onReload;
 	#sources = [];
 	/** Which source holds each key, and which holds each of its locales' messages. */
 	#owners = /* @__PURE__ */ new Map();
@@ -673,20 +738,45 @@ var ProjectStore = class {
 	load() {
 		return this.#enqueue(() => this.#load());
 	}
+	/** Reads everything from disk again, changed or not. */
+	reload() {
+		return this.#enqueue(async () => {
+			await this.#loadChanges();
+			this.onReload?.();
+		});
+	}
 	/** Reloads if a watched file differs from what paraglide-editor last saw. Resolves true if it reloaded. */
 	reloadIfChanged() {
 		return this.#enqueue(async () => {
 			if (this.#snapshotMatchesDisk()) return false;
-			await this.#load();
+			await this.#loadChanges();
+			this.onReload?.();
 			return true;
 		});
 	}
+	/** A key's message in each language, as it is written in the files. Empty if the files aren't known (other plugins). */
+	snippets(key) {
+		const owner = this.#owners.get(key);
+		if (!owner) throw new UserError("unknown_key", `Unknown key: ${key}`, { key });
+		const root = path.dirname(this.projectPath);
+		const out = {};
+		for (const locale of this.catalog.locales) {
+			const pattern = this.#sources[owner.locales.get(locale) ?? owner.key]?.pattern;
+			if (!pattern) continue;
+			const file = resolvePattern(root, pattern, locale);
+			out[locale] = {
+				file: path.relative(root, file).split(path.sep).join("/"),
+				...findMessage(this.#snapshot.get(file) ?? "", key)
+			};
+		}
+		return out;
+	}
 	save(request) {
-		return this.#enqueue(() => this.#save(request));
+		return this.#enqueue(() => this.#onLatest(() => this.#save(request)));
 	}
 	/** Creates keys: all of them, or (on any problem) none. */
 	create(request) {
-		return this.#enqueue(() => this.#create(request));
+		return this.#enqueue(() => this.#onLatest(() => this.#create(request)));
 	}
 	/** Runs `task` between loads and saves, then reloads if it changed any watched file. */
 	change(task) {
@@ -704,6 +794,28 @@ var ProjectStore = class {
 		const run = this.#queue.then(task, task);
 		this.#queue = run.catch(() => void 0);
 		return run;
+	}
+	/**
+	* Runs a write on top of what is on disk. A save writes whole files from memory, so a change
+	* made by others that the watcher hasn't reported yet would otherwise be overwritten.
+	*/
+	async #onLatest(write) {
+		if (this.#snapshotMatchesDisk()) return write();
+		await this.#loadChanges();
+		try {
+			return await write();
+		} finally {
+			this.onReload?.();
+		}
+	}
+	/** Loads files others may have changed, and may have left unreadable (half-written, or with a conflict from git). */
+	async #loadChanges() {
+		try {
+			await this.#load();
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			throw new UserError("reload_failed", `Could not reload the project: ${detail}`, { detail });
+		}
 	}
 	async #load() {
 		const previous = this.#sources;
@@ -1496,14 +1608,17 @@ async function startServer(options) {
 		stopWatching = watchFiles(store.watchedFiles, onFilesChanged);
 	};
 	const onFilesChanged = () => {
-		store.reloadIfChanged().then((reloaded) => {
-			if (!reloaded) return;
-			rewatch();
-			broadcast("reload", { revision: store.catalog.revision });
-		}, (error) => broadcast("problem", {
-			code: "reload_failed",
-			detail: String(error)
-		}));
+		store.reloadIfChanged().catch((error) => {
+			const detail = error instanceof UserError ? error.params["detail"] : String(error);
+			broadcast("problem", {
+				code: "reload_failed",
+				detail
+			});
+		});
+	};
+	store.onReload = () => {
+		rewatch();
+		broadcast("reload", { revision: store.catalog.revision });
 	};
 	rewatch();
 	const server = http.createServer((req, res) => {
@@ -1541,6 +1656,15 @@ async function startServer(options) {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		if (url.pathname === "/api/catalog" && req.method === "GET") {
 			sendJson(res, 200, store.catalog);
+			return;
+		}
+		if (url.pathname === "/api/reload" && req.method === "POST") {
+			await store.reload();
+			sendJson(res, 200, { revision: store.catalog.revision });
+			return;
+		}
+		if (url.pathname === "/api/snippets" && req.method === "GET") {
+			sendJson(res, 200, store.snippets(url.searchParams.get("key") ?? ""));
 			return;
 		}
 		if (url.pathname === "/api/messages" && req.method === "PUT") {
@@ -1619,6 +1743,7 @@ async function startServer(options) {
 	return {
 		url: `http://${host === "127.0.0.1" ? "localhost" : host}:${port}`,
 		close: async () => {
+			store.onReload = void 0;
 			stopWatching();
 			for (const client of clients) client.end();
 			await new Promise((resolve) => server.close(() => resolve()));
