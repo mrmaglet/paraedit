@@ -88,6 +88,7 @@ npm run translations -- --project apps/web/project.inlang
 | --- | --- |
 | **Table editing** | Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> goes to the next language. |
 | **Full-page editing** | Open a key with <kbd>Alt</kbd>+<kbd>Enter</kbd> to see all its languages, variables and previews on one page. |
+| **New keys** | Press <kbd>N</kbd>, or <kbd>+</kbd> on a folder or key. Write `admin.newarea.buttons` and the levels are created for you, or paste a whole list from a spreadsheet. |
 | **Sort** | By key or by any language, within folders or as one flat list. Drag columns to reorder them. |
 | **Filter** | Per column, per folder, or only keys with missing translations or warnings. |
 | **Search** | Keys and texts together, or precisely: `shop.cart`, `sv:konto`, `de:!` (missing in German). |
@@ -101,7 +102,7 @@ npm run translations -- --project apps/web/project.inlang
 | **Shareable views** | Search, sort and filters are kept in the URL. |
 | **Light and dark** | Follows your system, or switch with the button in the footer. The interface is in English and Swedish. |
 
-The [guide](docs/guide.md) covers search, message syntax and variants in detail.
+The [guide](docs/guide.md) covers search, adding keys, message syntax and variants in detail.
 
 ## Screenshots
 
@@ -133,7 +134,7 @@ With `count` set to 3, English uses its general form and Polish its "few" form.
 
 ## Good to know
 
-- You can't add, rename or delete keys yet. paraedit edits keys that exist in at least one language.
+- You can add keys, but not rename or delete them yet.
 - The first start needs internet access, because inlang downloads the plugins listed in `settings.json`.
 - The server only listens on `127.0.0.1`, so it can't be reached from other machines.
 - inlang writes some helper files inside `project.inlang/`, just as it does when you use Paraglide.
