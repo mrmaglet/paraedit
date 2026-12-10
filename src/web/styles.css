@@ -75,3 +75,14 @@ body {
 .btn-label {
   text-box: trim-both cap alphabetic;
 }
+
+/* A key just created: its row lights up and fades. */
+.row-fresh {
+  animation: row-fresh 2.5s ease-out;
+}
+@keyframes row-fresh {
+  0%,
+  40% {
+    background-color: var(--color-accent-soft);
+  }
+}

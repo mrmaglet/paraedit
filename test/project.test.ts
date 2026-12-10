@@ -11,6 +11,7 @@ import { ProjectStore, UserError } from "../src/server/project.ts";
 import { startServer } from "../src/server/http.ts";
 import { TextSyntaxError } from "../src/shared/text.ts";
 import { applySetup, readSetup } from "../src/server/setup.ts";
+import { shape, toCreate } from "../src/shared/create.ts";
 import type { SetupAction } from "../src/shared/types.ts";
 
 const EXAMPLE = path.join(import.meta.dir, "..", "example");
@@ -390,4 +391,94 @@ describe("variants, formatters and variables", () => {
     await expect(store.save({ key: "app.title", messages: { sv: { selectors: [], variants: [{ match: {}, text: "{x: }" }] } } })).rejects.toBeInstanceOf(TextSyntaxError);
     for (const l of ["sv", "en"]) expect(read(l)).toBe(original(l));
   });
+});
+
+describe("creating keys", () => {
+  const entry = (key: string) => store.catalog.entries.find((e) => e.key === key);
+  const text = (t: string) => ({ selectors: [], variants: [{ match: {}, text: t }] });
+  const files = () => ["sv", "en"].map(read);
+  const untouched = () => expect(files()).toEqual(["sv", "en"].map(original));
+
+  test("several keys at once, with new levels, only add lines", async () => {
+    const { entries } = await store.create({
+      keys: [
+        { key: "admin.newarea.buttons", messages: { sv: text("Knappar"), en: text("Buttons") } },
+        { key: "admin.newarea.deep.title", messages: { sv: text("Hej {name}") } },
+        { key: "exempel.shop.pay", messages: { sv: text("Betala") } },
+      ],
+    });
+    expect(entries.map((e) => e.key).sort()).toEqual(["admin.newarea.buttons", "admin.newarea.deep.title", "exempel.shop.pay"]);
+    expect(json("sv").admin).toEqual({ newarea: { buttons: "Knappar", deep: { title: "Hej {name}" } } });
+    expect(json("en").admin).toEqual({ newarea: { buttons: "Buttons" } });
+    expect(json("sv").exempel.shop.pay).toBe("Betala");
+    expect(entry("admin.newarea.deep.title")!.declarations).toEqual([{ type: "input-variable", name: "name" }]);
+    // Every old line is still there, in order (a comma may have been added).
+    const lines = read("sv").split("\n").map((l) => l.replace(/,$/, ""));
+    let at = 0;
+    for (const line of original("sv").trimEnd().split("\n").map((l) => l.replace(/,$/, ""))) {
+      at = lines.indexOf(line, at) + 1;
+      expect(at).toBeGreaterThan(0);
+    }
+    expect(await store.reloadIfChanged()).toBe(false);
+    // And it can be edited like any other key.
+    await store.save({ key: "admin.newarea.deep.title", locale: "en", text: "Hi {name}" });
+    expect(json("en").admin.newarea.deep.title).toBe("Hi {name}");
+  }, 60_000);
+
+  test("a plural with an exact number is written like Paraglide's own files", async () => {
+    const shaped = shape({ declarations: [], messages: { sv: text("{count} varor"), en: text("") } }, { kind: "plural", input: "count", values: [], exact: ["0"] });
+    await store.create({ keys: [toCreate("shop.left", shaped, "sv")] });
+    expect(json("sv").shop.left).toEqual([
+      {
+        declarations: ["input count", "local countPlural = count: plural", "local countExact = count"],
+        selectors: ["countExact", "countPlural"],
+        match: { "countExact=0, countPlural=*": "", "countExact=*, countPlural=one": "{count} varor", "countExact=*, countPlural=*": "{count} varor" },
+      },
+    ]);
+    expect(read("en")).toBe(original("en"));
+  }, 60_000);
+
+  test("a key below a text, and a text in a folder's place, keep every key", async () => {
+    const before = store.catalog.entries.map((e) => e.key);
+    await store.create({ keys: [{ key: "exempel.shop.checkout.button", messages: { sv: text("Knapp") } }] });
+    expect(json("sv").exempel.shop).toMatchObject({ checkout: "Till kassan", "checkout.button": "Knapp" });
+    await store.create({ keys: [{ key: "exempel.admin", messages: { sv: text("Admin") } }] });
+    expect(store.catalog.entries.map((e) => e.key).sort()).toEqual([...before, "exempel.shop.checkout.button", "exempel.admin"].sort());
+    expect(entry("exempel.admin.users.title")!.cells["sv"]!.text).toBe("Användare");
+  }, 60_000);
+
+  test("all or nothing: one bad key leaves the files alone", async () => {
+    const good = { key: "a.good", messages: { sv: text("x") } };
+    const create = (...keys: unknown[]) => store.create({ keys: keys as never });
+    await expect(create(good, { key: "app.title", messages: { sv: text("x") } })).rejects.toMatchObject({ code: "duplicate_key", params: { key: "app.title" } });
+    await expect(create(good, good)).rejects.toMatchObject({ code: "duplicate_key" });
+    await expect(create(good, { key: "a..b", messages: { sv: text("x") } })).rejects.toMatchObject({ code: "invalid_key" });
+    await expect(create(good, { key: "a.b", messages: { xx: text("x") } })).rejects.toMatchObject({ code: "unknown_locale" });
+    await expect(create(good, { key: "a.b", messages: {} })).rejects.toMatchObject({ code: "invalid_message" });
+    await expect(create(good, { key: "a.b", messages: { sv: text("{") } })).rejects.toBeInstanceOf(TextSyntaxError);
+    await expect(store.create({ keys: [good], source: "./nope/{locale}.json" })).rejects.toMatchObject({ code: "unknown_pattern" });
+    untouched();
+    expect(entry("a.good")).toBeUndefined();
+  }, 60_000);
+
+  test("over http, to the chosen files", async () => {
+    fs.mkdirSync(path.join(dir, "ui"));
+    fs.writeFileSync(path.join(dir, "ui", "sv.json"), `{\n  "button": { "ok": "OK" }\n}\n`);
+    await store.change(() => applySetup(store.projectPath, { action: "add_pattern", pattern: "ui/{locale}.json" }));
+    const server = await startServer({ store, webDir: undefined, port: 0 });
+    try {
+      const post = (body: unknown) => fetch(`${server.url}/api/keys`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const ok = await post({ keys: [{ key: "button.cancel", messages: { sv: text("Avbryt") } }], source: "./ui/{locale}.json" });
+      expect(await ok.json()).toMatchObject({ entries: [{ key: "button.cancel", source: "./ui/{locale}.json" }] });
+      expect(JSON.parse(fs.readFileSync(path.join(dir, "ui", "sv.json"), "utf8")).button).toEqual({ ok: "OK", cancel: "Avbryt" });
+      untouched();
+      for (const bad of [{}, { keys: [] }, { keys: [{ key: 1 }] }, { keys: [{ key: "a", messages: [] }] }]) {
+        const res = await post(bad);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toMatchObject({ code: "bad_request" });
+      }
+    } finally {
+      await server.close();
+    }
+  }, 60_000);
 });

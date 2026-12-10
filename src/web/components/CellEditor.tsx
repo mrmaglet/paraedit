@@ -10,7 +10,8 @@ export type EditorExit = "down" | "up" | "right" | "left" | "stay";
 /**
  * Inline editor for one cell (or one variant of it). Enter saves and moves
  * down, Tab saves and moves right, Shift+Enter inserts a newline, Escape
- * cancels, blur saves. Typing `{` suggests the key's variables.
+ * cancels, blur saves. Typing `{` suggests the key's variables. Mistakes in the
+ * syntax are shown when you try to save, not while you type.
  */
 export function CellEditor(props: {
   initial: string;
@@ -31,6 +32,7 @@ export function CellEditor(props: {
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
+  const [writing, setWriting] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
   const inFlight = useRef(false);
@@ -82,6 +84,8 @@ export function CellEditor(props: {
         }}
         variables={variables}
         known={known}
+        onWriting={setWriting}
+        aria-invalid={error && syntaxError ? true : undefined}
         placeholder={placeholder}
         disabled={saving}
         sizeClassName="px-2 py-1.5 text-sm"
@@ -102,8 +106,8 @@ export function CellEditor(props: {
         }}
       />
       {saving && <Spinner size="sm" className="absolute right-1.5 bottom-1.5" />}
-      {(error ?? syntaxError) && <p className="mt-1 text-xs text-danger">{error ?? syntaxError}</p>}
-      {!syntaxError && diff && (diff.absent.length > 0 || diff.extra.length > 0) && (
+      {error && <p className="mt-1 text-xs text-danger">{error}</p>}
+      {!syntaxError && !writing && diff && (diff.absent.length > 0 || diff.extra.length > 0) && (
         <p className="mt-1 text-xs text-warning">
           {diff.absent.length > 0 && <>{m["variables.absent"]({ variables: formatVariables(diff.absent) })} </>}
           {diff.extra.length > 0 && m["variables.extra"]({ variables: formatVariables(diff.extra) })}

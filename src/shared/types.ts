@@ -69,10 +69,21 @@ export type SaveMessagesRequest = { key: string; declarations?: Declaration[]; m
 
 export type SaveRequest = SaveTextRequest | SaveMessagesRequest;
 
+/** A key to create, with its message in at least one language. */
+export type CreateKey = { key: string; declarations?: Declaration[]; messages: Record<string, MessageDraft> };
+
+/** Creates keys, all or none of them. `source` is the pathPattern to write to, for projects with several. */
+export type CreateRequest = { keys: CreateKey[]; source?: string };
+
+export type CreateResponse = { entries: Entry[]; revision: number } | ErrorResponse;
+
 /** Error codes the UI translates; `error` is an English fallback message. */
 export type ErrorCode =
   | "unknown_locale"
   | "unknown_key"
+  | "invalid_key"
+  | "duplicate_key"
+  | "create_failed"
   | "not_editable"
   | "bad_request"
   | "forbidden"

@@ -6,7 +6,7 @@ import { ProjectStore, UserError } from "./project.ts";
 import { watchFiles } from "./watch.ts";
 import { applySetup, parseSetupAction, readSetup } from "./setup.ts";
 import { TextSyntaxError } from "../shared/text.ts";
-import type { ErrorResponse, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
+import type { CreateRequest, ErrorResponse, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -108,6 +108,13 @@ export async function startServer(options: {
       return;
     }
 
+    if (url.pathname === "/api/keys" && req.method === "POST") {
+      const result = await store.create(parseCreate(await readJson(req)));
+      sendJson(res, 200, result);
+      broadcast("saved", { revision: result.revision });
+      return;
+    }
+
     if (url.pathname === "/api/setup" && req.method === "GET") {
       sendJson(res, 200, readSetup(store.projectPath));
       return;
@@ -155,6 +162,22 @@ export async function startServer(options: {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+/** Checks the outline of a CreateRequest; the store validates the keys and messages. */
+function parseCreate(body: unknown): CreateRequest {
+  const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const keys = isObject(body) ? body["keys"] : undefined;
+  const source = isObject(body) ? body["source"] : undefined;
+  if (
+    !Array.isArray(keys) ||
+    keys.length === 0 ||
+    !keys.every((k: unknown) => isObject(k) && typeof k["key"] === "string" && isObject(k["messages"])) ||
+    (source !== undefined && typeof source !== "string")
+  ) {
+    throw new UserError("bad_request", "Expected { keys: [{ key, messages }], source? }.");
+  }
+  return { keys: keys as CreateRequest["keys"], ...(source !== undefined ? { source } : {}) };
 }
 
 /** Blocks DNS-rebinding and cross-site writes: only localhost hosts/origins. */

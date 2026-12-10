@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  braceEdit,
   isSimplePattern,
   patternToText,
   patternVariables,
+  placeholderAt,
   textToPattern,
   TextSyntaxError,
 } from "../src/shared/text.ts";
@@ -81,4 +83,55 @@ describe("patternToText", () => {
 
 test("patternVariables dedupes in order", () => {
   expect(patternVariables(textToPattern("{b} {a} {b}"))).toEqual(["b", "a"]);
+});
+
+describe("braceEdit", () => {
+  /** "|" is the caret, or two of them around a selection; "same" when the key does nothing special. */
+  const press = (key: string, marked: string) => {
+    const start = marked.indexOf("|");
+    const last = marked.lastIndexOf("|");
+    const end = last === start ? start : last - 1;
+    const text = marked.replaceAll("|", "");
+    const edit = braceEdit(text, start, end, key);
+    if (!edit) return "same";
+    const next = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+    return `${next.slice(0, edit.caret)}|${next.slice(edit.caret)}`;
+  };
+
+  test("{ adds its } with the caret between them", () => {
+    expect(press("{", "Hej |")).toBe("Hej {|}");
+    expect(press("{", "Hej |, du")).toBe("Hej {|}, du");
+    expect(press("{", "{a}|{b}")).toBe("{a}{|}{b}");
+  });
+
+  test("{ goes around a selected word, and replaces other selections", () => {
+    expect(press("{", "Hej |namn|!")).toBe("Hej {namn}|!");
+    expect(press("{", "Hej |två ord|!")).toBe("Hej {|}!");
+  });
+
+  test("{ stays single before a word, when escaped and inside a placeholder", () => {
+    expect(press("{", "Hej |namn}")).toBe("same");
+    expect(press("{", "Hej \\|")).toBe("same");
+    expect(press("{", "Hej \\\\|")).toBe("Hej \\\\{|}");
+    expect(press("{", "{|}")).toBe("same");
+  });
+
+  test("} steps over the one that closes the placeholder", () => {
+    expect(press("}", "{namn|}")).toBe("{namn}|");
+    expect(press("}", "{namn|")).toBe("same");
+    expect(press("}", "namn|}")).toBe("same");
+  });
+
+  test("Backspace removes an empty pair", () => {
+    expect(press("Backspace", "Hej {|}!")).toBe("Hej |!");
+    expect(press("Backspace", "Hej {a|}")).toBe("same");
+    expect(press("Backspace", "\\{|}")).toBe("same");
+  });
+
+  test("placeholderAt finds the placeholder around the caret, finished or not", () => {
+    expect(placeholderAt("Hej {}", 5)).toBe(4);
+    expect(placeholderAt("Hej {na}", 7)).toBe(4);
+    expect(placeholderAt("Hej {na}", 8)).toBeUndefined();
+    expect(placeholderAt("Hej {na", 6)).toBeUndefined();
+  });
 });

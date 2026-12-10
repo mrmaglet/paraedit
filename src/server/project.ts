@@ -2,11 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadProjectFromDirectory, saveProjectToDirectory, type InlangProject } from "@inlang/sdk";
-import type { Catalog, Cell, Declaration, Entry, ErrorCode, MessageDraft, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
+import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, SaveRequest } from "../shared/types.ts";
 import { isEditablePattern, patternToText, textToPattern, type LooseNode } from "../shared/text.ts";
 import { draftVariables, plainDraft, representative, settleDeclarations, sortVariants } from "../shared/message.ts";
 import { formatWithProjectPrettier } from "./format.ts";
 import { compareKeys } from "../shared/filter.ts";
+import { checkKey, indexKeys } from "../shared/create.ts";
 
 type Match =
   | { type: "literal-match"; key: string; value: string }
@@ -82,6 +83,11 @@ export class ProjectStore {
 
   save(request: SaveRequest): Promise<{ entry: Entry; revision: number }> {
     return this.#enqueue(() => this.#save(request));
+  }
+
+  /** Creates keys: all of them, or (on any problem) none. */
+  create(request: CreateRequest): Promise<{ entries: Entry[]; revision: number }> {
+    return this.#enqueue(() => this.#create(request));
   }
 
   /** Runs `task` between loads and saves, then reloads if it changed any watched file. */
@@ -208,51 +214,89 @@ export class ProjectStore {
         throw new UserError("unknown_key", `Unknown key: ${request.key}`, { key: request.key });
       }
       await db.updateTable("inlang_bundle").set({ declarations: settled as never }).where("id", "=", request.key).execute();
-      for (const locale of locales) {
-        const draft = messages[locale]!;
-        const selectors = draft.selectors.map((name) => ({ type: "variable-reference" as const, name }));
-        const existing = await db
-          .selectFrom("inlang_message")
-          .select(["id"])
-          .where("bundle_id", "=", request.key)
-          .where("locale", "=", locale)
-          .executeTakeFirst();
-        let messageId: string;
-        if (existing) {
-          messageId = existing.id;
-          await db.updateTable("inlang_message").set({ selectors }).where("id", "=", messageId).execute();
-          await db.deleteFrom("inlang_variant").where("message_id", "=", messageId).execute();
-        } else {
-          const created = await db
-            .insertInto("inlang_message")
-            .values({ bundle_id: request.key, locale, selectors })
-            .returning("id")
-            .executeTakeFirstOrThrow();
-          messageId = created.id;
-        }
-        for (const variant of draft.variants) {
-          const matches = draft.selectors.map((key) => {
-            const value = variant.match[key] ?? "*";
-            return value === "*" ? { type: "catchall-match" as const, key } : { type: "literal-match" as const, key, value };
-          });
-          await db
-            .insertInto("inlang_variant")
-            .values({ message_id: messageId, matches, pattern: textToPattern(variant.text) as never })
-            .execute();
-        }
-      }
-      const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
-      await saveProjectToDirectory({ project: source.project, path: dir, fs });
+      for (const locale of locales) await writeMessage(source.project, request.key, locale, messages[locale]!);
+      await this.#writeSource(source);
     }
-    const afterFiles = this.#readFiles(this.#messageFiles());
-    const changed = [...afterFiles].filter(([file, content]) => content !== null && content !== before.get(file));
-    for (const [file] of changed) await formatWithProjectPrettier(file);
+    await this.#formatChanged(before);
 
     this.#catalog = await this.#buildCatalog();
     this.#takeSnapshot();
     const entry = this.#catalog.entries.find((e) => e.key === request.key);
     if (!entry) throw new Error(`Key disappeared after save: ${request.key}`);
     return { entry, revision: this.#catalog.revision };
+  }
+
+  async #create(request: CreateRequest): Promise<{ entries: Entry[]; revision: number }> {
+    const index = indexKeys(this.catalog.entries.map((e) => e.key));
+    const { locales } = this.catalog;
+    // A text and a folder with the same name ("a" and "a.b") share a place in the JSON.
+    let shared = false;
+    const added = new Set<string>();
+    const keys = request.keys.map(({ key, declarations, messages }) => {
+      const { error } = checkKey(key, index);
+      if (error?.code === "exists" || added.has(key)) throw new UserError("duplicate_key", `The key already exists: ${key}`, { key });
+      if (error) throw new UserError("invalid_key", `Not a valid key: ${key}`, { key });
+      added.add(key);
+      const drafts = validateMessages(messages);
+      if (Object.keys(drafts).length === 0) throw invalid(`${key}: a key needs a message in at least one language`);
+      for (const locale of Object.keys(drafts)) {
+        if (!locales.includes(locale)) throw new UserError("unknown_locale", `Unknown language: ${locale}`, { locale });
+      }
+      return { key, drafts, declarations: settleDeclarations(validateDeclarations(declarations ?? []), Object.values(drafts)) };
+    });
+    const all = indexKeys([...index.keys, ...added]);
+    for (const key of added) {
+      const check = checkKey(key, all);
+      if (check.underText || check.overFolder) shared = true;
+    }
+    const source = request.source === undefined ? this.#sources[0] : this.#sources.find((s) => s.pattern === request.source);
+    if (!source) throw new UserError("unknown_pattern", `Not linked: ${request.source}`, { pattern: request.source ?? "" });
+
+    const before = this.#readFiles(this.#messageFiles());
+    try {
+      for (const { key, drafts, declarations } of keys) {
+        await source.project.db.insertInto("inlang_bundle").values({ id: key, declarations: declarations as never }).execute();
+        for (const [locale, draft] of Object.entries(drafts)) await writeMessage(source.project, key, locale, draft);
+      }
+      await this.#writeSource(source);
+      await this.#formatChanged(before);
+      if (shared && source.pattern) {
+        // Not every version of the plugin can write both; look in the files to be sure nothing was lost.
+        const root = path.dirname(this.projectPath);
+        for (const locale of locales) {
+          const file = resolvePattern(root, source.pattern, locale);
+          const now = new Set(keysInFile(readOrNull(file)));
+          const expected = [...keysInFile(before.get(file) ?? null), ...keys.filter((k) => k.drafts[locale]).map((k) => k.key)];
+          if (!expected.every((k) => now.has(k))) {
+            throw new UserError("create_failed", "The plugin can't store a text and a folder with the same name. Nothing was changed.");
+          }
+        }
+      }
+      this.#catalog = await this.#buildCatalog();
+      this.#takeSnapshot();
+    } catch (error) {
+      // Put the files back and start over from them, so nothing half-made is left in memory either.
+      for (const [file, content] of before) {
+        if (readOrNull(file) === content) continue;
+        if (content === null) fs.rmSync(file, { force: true });
+        else fs.writeFileSync(file, content);
+      }
+      await this.#load();
+      throw error;
+    }
+    return { entries: this.catalog.entries.filter((e) => added.has(e.key)), revision: this.catalog.revision };
+  }
+
+  async #writeSource(source: Source): Promise<void> {
+    const dir = source.temp ? path.join(source.temp, "project.inlang") : this.projectPath;
+    await saveProjectToDirectory({ project: source.project, path: dir, fs });
+  }
+
+  /** Formats the message files that differ from `before` with the project's Prettier, if it has one. */
+  async #formatChanged(before: Map<string, string | null>): Promise<void> {
+    for (const [file, content] of this.#readFiles(this.#messageFiles())) {
+      if (content !== null && content !== before.get(file)) await formatWithProjectPrettier(file);
+    }
   }
 
   async #buildCatalog(): Promise<Catalog> {
@@ -335,6 +379,32 @@ export class ProjectStore {
     const files = this.watchedFiles;
     if (files.length !== this.#snapshot.size) return false;
     return files.every((file) => this.#snapshot.get(file) === readOrNull(file));
+  }
+}
+
+/** Writes one language's message of an existing key to the project's database, replacing the one it had. */
+async function writeMessage(project: InlangProject, key: string, locale: string, draft: MessageDraft): Promise<void> {
+  const { db } = project;
+  const selectors = draft.selectors.map((name) => ({ type: "variable-reference" as const, name }));
+  const existing = await db.selectFrom("inlang_message").select(["id"]).where("bundle_id", "=", key).where("locale", "=", locale).executeTakeFirst();
+  let messageId: string;
+  if (existing) {
+    messageId = existing.id;
+    await db.updateTable("inlang_message").set({ selectors }).where("id", "=", messageId).execute();
+    await db.deleteFrom("inlang_variant").where("message_id", "=", messageId).execute();
+  } else {
+    const created = await db.insertInto("inlang_message").values({ bundle_id: key, locale, selectors }).returning("id").executeTakeFirstOrThrow();
+    messageId = created.id;
+  }
+  for (const variant of draft.variants) {
+    const matches = draft.selectors.map((name) => {
+      const value = variant.match[name] ?? "*";
+      return value === "*" ? { type: "catchall-match" as const, key: name } : { type: "literal-match" as const, key: name, value };
+    });
+    await db
+      .insertInto("inlang_variant")
+      .values({ message_id: messageId, matches, pattern: textToPattern(variant.text) as never })
+      .execute();
   }
 }
 
@@ -430,6 +500,16 @@ function validateDeclarations(value: unknown): Declaration[] {
     }
     return d as Declaration;
   });
+}
+
+/** The dotted keys in a message file, however they are nested. */
+function keysInFile(content: string | null): string[] {
+  if (content === null) return [];
+  const visit = (value: unknown, key: string): string[] =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+      ? Object.entries(value).flatMap(([name, child]) => visit(child, key ? `${key}.${name}` : name))
+      : [key];
+  return visit(JSON.parse(content), "");
 }
 
 function readOrNull(file: string): string | null {

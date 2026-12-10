@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, Dropdown, Label, Popover, Spinner } from "@heroui/react";
 import type { Cell, Declaration, Entry, MessageDraft, Variant } from "../../shared/types.ts";
 import {
@@ -75,8 +75,16 @@ export function MessageField(props: {
   canMove: (step: -1 | 1) => boolean;
   /** Drag handle, shown before the flag; undefined for the pinned base language. */
   handle: ReactNode;
+  /**
+   * A key that doesn't exist yet: every change goes to onSave as it is typed,
+   * nothing is reported as missing, and the cases are chosen for all languages
+   * at once outside the field.
+   */
+  live?: boolean;
+  /** What to suggest in an empty field; by default the base language's text. */
+  placeholder?: (variant: Variant) => string | undefined;
 }) {
-  const { entry, locale, isBase, cell, baseCell, mismatch, problems, locales, testValues, variables, onSave, onFormatEverywhere, onVary, onFlatten, onNext, onMove, canMove, handle } = props;
+  const { entry, locale, isBase, cell, baseCell, mismatch, problems, locales, testValues, variables, onSave, onFormatEverywhere, onVary, onFlatten, onNext, onMove, canMove, handle, live = false } = props;
   const { declarations } = entry;
 
   // A missing translation of a message with variants starts from the base language's cases.
@@ -85,6 +93,7 @@ export function MessageField(props: {
     if (baseCell?.variants) return skeletonFor(cellDraft(baseCell), declarations, locale);
     return plainDraft("");
   }, [cell, baseCell, declarations, locale]);
+  const fieldId = useId();
   const [draft, setDraft] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -112,8 +121,16 @@ export function MessageField(props: {
     }
   });
   const syntaxError = syntaxErrors.find(Boolean);
+  /** The case being typed in: what is wrong there is said when the field is left. */
+  const [typing, setTyping] = useState<number>();
+  const shownErrors = syntaxErrors.map((e, i) => (i === typing ? undefined : e));
+  const shownError = error ?? shownErrors.find(Boolean);
 
   const save = async (next: MessageDraft, nextDeclarations?: Declaration[]): Promise<boolean> => {
+    if (live) {
+      void onSave(next, nextDeclarations);
+      return true;
+    }
     setSaving(true);
     setError(undefined);
     try {
@@ -135,6 +152,7 @@ export function MessageField(props: {
     // A new translation with every case still empty isn't worth a file change.
     if (!cell && draft.variants.every((v) => v.text === "")) return true;
     if (syntaxError) {
+      setTyping(undefined);
       setError(syntaxError);
       return false;
     }
@@ -153,8 +171,11 @@ export function MessageField(props: {
   };
 
   const setText = (index: number, text: string) => {
-    setDraft((d) => ({ ...d, variants: d.variants.map((v, i) => (i === index ? { ...v, text } : v)) }));
+    const next = { ...draft, variants: draft.variants.map((v, i) => (i === index ? { ...v, text } : v)) };
+    setDraft(next);
+    setTyping(index);
     setError(undefined);
+    if (live) void onSave(next);
   };
 
   const preview = useMemo(
@@ -164,6 +185,8 @@ export function MessageField(props: {
 
   // Base language texts to show in empty fields, case by case.
   const placeholderFor = (variant: Variant): string => {
+    const own = props.placeholder?.(variant);
+    if (own) return own;
     if (!baseCell) return m["record.placeholder"]();
     if (!baseCell.variants) return baseCell.text || m["record.placeholder"]();
     const match = baseCell.variants.find((b) => draft.selectors.every((s) => (b.match[s] ?? "*") === (variant.match[s] ?? "*")));
@@ -171,7 +194,7 @@ export function MessageField(props: {
   };
 
   const textareas = () => [...(sectionRef.current?.querySelectorAll<HTMLTextAreaElement>("textarea") ?? [])];
-  const status = !cell ? "missing" : cellIsEmpty(cell) ? "empty" : mismatch || problems.length ? "warning" : undefined;
+  const status = live ? undefined : !cell ? "missing" : cellIsEmpty(cell) ? "empty" : mismatch || problems.length ? "warning" : undefined;
 
   const label = (
     <div className="mb-1.5 flex items-center gap-2 text-sm">
@@ -233,18 +256,20 @@ export function MessageField(props: {
       onValue={(text) => setText(index, text)}
       variables={variables}
       known={isBase || !baseCell || cellIsEmpty(baseCell) ? undefined : variables}
-      id={first ? `field-${locale}` : undefined}
+      id={first ? fieldId : undefined}
       data-locale={first ? locale : undefined}
       aria-label={`${entry.key} (${locale})${variantMessage ? ` – ${Object.values(variant.match).join(", ")}` : ""}`}
       lang={locale}
       rows={variantMessage ? 1 : 2}
       placeholder={placeholderFor(variant)}
       disabled={saving}
+      aria-invalid={shownErrors[index] ? true : undefined}
       onFocus={(e) => (lastFocused.current = e.currentTarget)}
+      onBlur={() => setTyping(undefined)}
       onKeyDown={keyDown(index)}
       sizeClassName={variantMessage ? "px-2.5 py-1.5 text-sm" : "px-3 py-2 text-sm"}
       boxClassName={`bg-field shadow-sm focus-within:border-field-border-focus focus-within:ring-2 focus-within:ring-focus/30 ${
-        syntaxErrors[index] ? "border-danger/60" : status === "missing" && !dirty ? "border-danger/40" : !variant.text && cell ? "border-warning/50" : "border-field-border"
+        shownErrors[index] ? "border-danger/60" : status === "missing" && !dirty ? "border-danger/40" : !variant.text && cell && !live ? "border-warning/50" : live ? "border-separator" : "border-field-border"
       }`}
     />
   );
@@ -259,17 +284,19 @@ export function MessageField(props: {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void commit();
       }}
     >
-      <label htmlFor={`field-${locale}`}>{label}</label>
+      <label htmlFor={fieldId}>{label}</label>
 
       {variantMessage ? (
         <div className="overflow-visible rounded-lg border border-separator bg-surface-secondary/40">
-          <SelectorBar
-            draft={draft}
-            declarations={declarations}
-            onRemove={(s) => apply(removeSelector(draft, s))}
-            onVary={onVary}
-            onFlatten={onFlatten}
-          />
+          {!live && (
+            <SelectorBar
+              draft={draft}
+              declarations={declarations}
+              onRemove={(s) => apply(removeSelector(draft, s))}
+              onVary={onVary}
+              onFlatten={onFlatten}
+            />
+          )}
           <div className="divide-y divide-separator/60">
             {draft.variants.map((variant, i) => (
               <div
@@ -282,20 +309,22 @@ export function MessageField(props: {
                   <MatchLabel variant={variant} selectors={draft.selectors} declarations={declarations} locale={locale} />
                 </div>
                 {editor(variant, i, i === 0)}
-                <button
-                  type="button"
-                  onClick={() => apply({ ...draft, variants: draft.variants.filter((_, j) => j !== i) })}
-                  disabled={draft.variants.length <= 1}
-                  title={m["variants.remove"]()}
-                  aria-label={m["variants.remove"]()}
-                  className="mt-1 rounded p-1 text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-default hover:text-danger disabled:invisible"
-                >
-                  ×
-                </button>
+                {!live && (
+                  <button
+                    type="button"
+                    onClick={() => apply({ ...draft, variants: draft.variants.filter((_, j) => j !== i) })}
+                    disabled={draft.variants.length <= 1}
+                    title={m["variants.remove"]()}
+                    aria-label={m["variants.remove"]()}
+                    className="mt-1 rounded p-1 text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-default hover:text-danger disabled:invisible"
+                  >
+                    ×
+                  </button>
+                )}
               </div>
             ))}
           </div>
-          <AddCase draft={draft} declarations={declarations} locale={locale} entry={entry} onApply={apply} />
+          {!live && <AddCase draft={draft} declarations={declarations} locale={locale} entry={entry} onApply={apply} />}
         </div>
       ) : (
         editor(draft.variants[0] ?? { match: {}, text: "" }, 0, true)
@@ -307,13 +336,23 @@ export function MessageField(props: {
         locales={locales}
         variables={variables}
         testValues={testValues}
-        variantMessage={variantMessage}
+        canVary={!variantMessage && !live}
         onInsertVariable={() => {
           const el = lastFocused.current?.isConnected ? lastFocused.current : textareas()[0];
           if (!el) return;
           el.focus();
-          // Typed as if by the user, so the suggestions open and undo works.
-          document.execCommand("insertText", false, "{");
+          // Typed as if by the user, so the caret lands between the braces, the suggestions open and undo works.
+          document.execCommand("insertText", false, "{}");
+        }}
+        onInsertMarkup={(open, close) => {
+          const el = lastFocused.current?.isConnected ? lastFocused.current : textareas()[0];
+          if (!el) return;
+          const { selectionStart: start, selectionEnd: end } = el;
+          el.focus();
+          el.setSelectionRange(start, end);
+          document.execCommand("insertText", false, `${open}${el.value.slice(start, end)}${close}`);
+          // Around nothing: type the text between the tags next.
+          if (start === end) requestAnimationFrame(() => el.setSelectionRange(start + open.length, start + open.length));
         }}
         onFormat={async (name, annotation, raw, everywhere) => {
           if (everywhere) {
@@ -326,16 +365,17 @@ export function MessageField(props: {
         onVary={onVary}
       />
 
-      <PreviewLine preview={preview} />
+      {/* For a new text without variables the preview would only repeat it. */}
+      {(!live || (draft.variants.some((v) => v.text.trim()) && (variantMessage || preview.parts.some((p) => p.type !== "text")))) && <PreviewLine preview={preview} />}
 
-      {(error ?? syntaxError) && <p className="mt-1 text-xs text-danger">{error ?? syntaxError}</p>}
-      {mismatch && (mismatch.absent.length > 0 || mismatch.extra.length > 0) && !dirty && (
+      {shownError && <p className="mt-1 text-xs text-danger">{shownError}</p>}
+      {mismatch && (mismatch.absent.length > 0 || mismatch.extra.length > 0) && !dirty && typing === undefined && (
         <p className="mt-1 text-xs text-warning">
           {mismatch.absent.length > 0 && <>{m["variables.absent"]({ variables: formatVariables(mismatch.absent) })} </>}
           {mismatch.extra.length > 0 && m["variables.extra"]({ variables: formatVariables(mismatch.extra) })}
         </p>
       )}
-      {problems.length > 0 && !dirty && (
+      {problems.length > 0 && !dirty && typing === undefined && (
         <ul className="mt-1.5 space-y-1">
           {problems.map((p, i) => (
             <li key={i} className="flex flex-wrap items-center gap-2 text-xs text-warning">
@@ -531,12 +571,14 @@ function Toolbar(props: {
   locales: string[];
   variables: string[];
   testValues: Record<string, unknown>;
-  variantMessage: boolean;
+  canVary: boolean;
   onInsertVariable: () => void;
+  /** Puts markup tags around the selected text. */
+  onInsertMarkup: (open: string, close: string) => void;
   onFormat: (name: string, annotation: Annotation | undefined, raw: string, everywhere: boolean) => void;
   onVary: () => void;
 }) {
-  const { draft, locale, locales, variables, testValues, variantMessage, onInsertVariable, onFormat, onVary } = props;
+  const { draft, locale, locales, variables, testValues, canVary, onInsertVariable, onInsertMarkup, onFormat, onVary } = props;
   // Each placeholder once, as written.
   const placeholders = new Map<string, Expression>();
   for (const v of draft.variants) for (const t of tokenize(v.text)) if (t.kind === "expression" && t.node.arg.type === "variable-reference") placeholders.set(t.raw, t.node);
@@ -555,7 +597,8 @@ function Toolbar(props: {
       >
         + {m["ph.insert"]()}
       </button>
-      {!variantMessage && (
+      <MarkupMenu onInsert={onInsertMarkup} />
+      {canVary && (
         <button
           type="button"
           onClick={onVary}
@@ -566,6 +609,45 @@ function Toolbar(props: {
         </button>
       )}
     </div>
+  );
+}
+
+/** Markup the app renders itself (Paraglide's parts API): the usual tags, put around the selected text. */
+function MarkupMenu(props: { onInsert: (open: string, close: string) => void }) {
+  const tags = [
+    { id: "link", label: m["ph.markup_link"](), open: "{#link}", close: "{/link}" },
+    { id: "strong", label: m["ph.markup_strong"](), open: "{#strong}", close: "{/strong}" },
+    { id: "em", label: m["ph.markup_em"](), open: "{#em}", close: "{/em}" },
+    { id: "br", label: m["ph.markup_br"](), open: "{#br/}", close: "" },
+  ];
+  return (
+    <Dropdown>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-auto min-w-0 rounded-full border border-dashed border-separator px-2 py-0.5 text-xs font-normal text-muted hover:border-accent hover:text-foreground"
+      >
+        + {m["ph.markup"]()}
+      </Button>
+      <Dropdown.Popover placement="bottom start">
+        <p className="max-w-64 px-3 pt-2 text-xs text-muted">{m["ph.markup_intro"]()}</p>
+        <Dropdown.Menu
+          aria-label={m["ph.markup"]()}
+          onAction={(id) => {
+            const tag = tags.find((t) => t.id === id);
+            // After the menu has closed and given the focus back.
+            if (tag) setTimeout(() => props.onInsert(tag.open, tag.close), 50);
+          }}
+        >
+          {tags.map((t) => (
+            <Dropdown.Item key={t.id} id={t.id} textValue={t.label}>
+              <Label>{t.label}</Label>
+              <span className="ml-auto pl-4 font-mono text-xs text-muted">{t.close ? `${t.open}…${t.close}` : t.open}</span>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
   );
 }
 

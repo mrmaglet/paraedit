@@ -157,7 +157,10 @@
     "base_locale": "Basspråket kan inte tas bort.",
     "file_exists": "Filen finns redan.",
     "setup": "Kunde inte läsa filinställningarna ({status}).",
-    "invalid_message": "Meddelandet kunde inte sparas: {detail}"
+    "invalid_message": "Meddelandet kunde inte sparas: {detail}",
+    "invalid_key": "Inte en giltig nyckel: {key}",
+    "duplicate_key": "Nyckeln finns redan: {key}",
+    "create_failed": "Projektets plugin kan inte spara både en text och en mapp med samma namn. Inget ändrades."
   },
   "footer": {
     "live": "Bevakar filerna",
@@ -170,7 +173,8 @@
     "hint_cancel": "avbryt",
     "file_count": "Filer: {count}",
     "hint_filter_group": "filtrera grupp",
-    "hint_open_record": "öppna som formulär"
+    "hint_open_record": "öppna som formulär",
+    "hint_new_key": "ny nyckel"
   },
   "syntax_help": {
     "title": "Söksyntax",
@@ -285,7 +289,13 @@
     "new_variable": "Ny variabel…",
     "new_variable_label": "Namn på den nya variabeln",
     "format_hint": "Välj hur {name} visas",
-    "markup_hint": "Markup: appen renderar {name} (Paraglides parts-API)"
+    "markup_hint": "Markup: appen renderar {name} (Paraglides parts-API)",
+    "markup": "Markup",
+    "markup_intro": "Taggar runt markerad text. Appen bestämmer hur de visas.",
+    "markup_link": "Länk",
+    "markup_strong": "Fet",
+    "markup_em": "Kursiv",
+    "markup_br": "Radbrytning"
   },
   "variants": {
     "varies_on": "Varierar på",
@@ -368,5 +378,92 @@
     "duplicate_variant": "Två fall matchar {match}; det andra används aldrig.",
     "fix_fallback": "Lägg till ”annars”",
     "fix_gap": "Lägg till {categories}"
+  },
+  "create": {
+    "title": "Ny nyckel",
+    "mode_label": "Hur många",
+    "mode_one": "En nyckel",
+    "mode_many": "Flera på en gång",
+    "add": "Ny nyckel",
+    "add_in": "Lägg till en nyckel i {path}",
+    "add_at_root": "Lägg till en nyckel på rotnivån",
+    "add_menu": "Lägg till vid {key}",
+    "add_beside": "Bredvid",
+    "add_below": "Under, som en ny nivå",
+    "create_named": "Skapa {key}",
+    "no_keys": "Det finns inga nycklar än.",
+    "key_label": "Nyckel",
+    "key_placeholder": "t.ex. admin.newarea.buttons",
+    "key_hint": "Punkt skapar en ny nivå. Nivåer som inte finns skapas åt dig.",
+    "folder_label": "Lägg i mapp",
+    "folder_placeholder": "rotnivån",
+    "folder_hint": "Gäller alla rader. Lämna tomt för rotnivån. Nya mappar skapas åt dig.",
+    "folders": "Mappar",
+    "folders_hint": "↑↓ välj · Enter eller Tab öppna mappen",
+    "level_new": "ny",
+    "level_key": "nyckel",
+    "error_empty": "Skriv ett namn på nyckeln.",
+    "error_empty_level": "En nivå saknar namn. Skriv något mellan och efter punkterna.",
+    "error_invalid": "{level} går inte att använda. Skriv bokstäver, siffror, _ och -, med punkt mellan nivåerna.",
+    "error_exists": "Nyckeln finns redan.",
+    "error_twice": "Nyckeln står på flera rader.",
+    "open_existing": "Öppna den",
+    "under_text": "{parent} har redan en egen text. Den behålls, och den nya nyckeln skrivs bredvid den i filen.",
+    "over_folder": "{key} är en mapp (nycklar i den: {count}). Den kan få en egen text, men då skrivs mappens nycklar om med punktnotation i filen. Vill du undvika det, välj ett namn i mappen, t.ex. {suggestion}.",
+    "source_label": "Sparas i",
+    "kind_label": "Vad är det för text?",
+    "plain_title": "Samma text alltid",
+    "plain_text": "Spara, Hej {example}. Kan ha variabler.",
+    "variable_number": "Variabel med talet",
+    "variable_value": "Variabel med värdet",
+    "variable_hint": "Namnet som appen skickar in värdet med.",
+    "exact_label": "Egen text för exakta tal",
+    "exact_hint": "T.ex. 0 för ”Varukorgen är tom”.",
+    "values_label": "Värden som får egen text",
+    "values_hint": "Skriv ett värde och tryck Enter. Alla andra värden får texten ”Annars”.",
+    "chip_remove": "Ta bort {value}",
+    "chip_number": "Skriv ett heltal, t.ex. 0.",
+    "chip_value": "Ett värde kan inte innehålla =, * eller komma, och inte heta other.",
+    "combine_hint": "Ska texten variera på mer än en sak? Skapa nyckeln, öppna den och lägg till fler under Variera.",
+    "texts_heading": "Texter",
+    "texts_hint": "Språk du lämnar tomma visas som saknade tills någon översätter dem.",
+    "show_hidden": "Visa även dolda språk: {locales}",
+    "ph_plain": "t.ex. Spara ändringar",
+    "ph_one": "t.ex. {variable} vara",
+    "ph_other": "t.ex. {variable} varor",
+    "ph_exact": "t.ex. Varukorgen är tom",
+    "ph_ordinal": "t.ex. {variable}:a plats",
+    "ph_value": "Texten när {variable} är {value}",
+    "ph_otherwise": "Texten för alla andra värden",
+    "submit": "Skapa",
+    "submit_next": "Skapa och lägg till en till",
+    "submit_many": [
+      {
+        "declarations": [
+          "input count",
+          "local countPlural = count: plural"
+        ],
+        "selectors": [
+          "countPlural"
+        ],
+        "match": {
+          "countPlural=one": "Skapa {count} nyckel",
+          "countPlural=*": "Skapa {count} nycklar"
+        }
+      }
+    ],
+    "cancel": "Avbryt",
+    "created": "Skapad:",
+    "fix_texts": "Rätta texterna som är markerade.",
+    "many_intro": "Skriv en rad per nyckel, eller klistra in rader från ett kalkylark (nyckel, sedan en kolumn per språk). Lämnar du nyckeln tom görs den av texten.",
+    "many_key": "Nyckel",
+    "many_remove": "Ta bort raden",
+    "many_empty": "Skriv minst en rad.",
+    "many_fix": "Rätta raderna som är markerade. Inget har skapats än.",
+    "many_variants": "Texter som varierar efter antal eller värde skapar du under En nyckel.",
+    "discard_title": "Släng det du har skrivit?",
+    "discard_text": "Inget av det är sparat än.",
+    "discard": "Släng",
+    "keep": "Fortsätt skriva"
   }
 }

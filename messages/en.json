@@ -157,7 +157,10 @@
     "base_locale": "The base language can't be removed.",
     "file_exists": "The file already exists.",
     "setup": "Could not load the file settings ({status}).",
-    "invalid_message": "The message could not be saved: {detail}"
+    "invalid_message": "The message could not be saved: {detail}",
+    "invalid_key": "Not a valid key: {key}",
+    "duplicate_key": "The key already exists: {key}",
+    "create_failed": "The project's plugin can't store both a text and a folder with the same name. Nothing was changed."
   },
   "footer": {
     "live": "Watching files",
@@ -170,7 +173,8 @@
     "hint_cancel": "cancel",
     "file_count": "Files: {count}",
     "hint_filter_group": "filter group",
-    "hint_open_record": "open as form"
+    "hint_open_record": "open as form",
+    "hint_new_key": "new key"
   },
   "syntax_help": {
     "title": "Search syntax",
@@ -285,7 +289,13 @@
     "new_variable": "New variable…",
     "new_variable_label": "Name of the new variable",
     "format_hint": "Choose how {name} is shown",
-    "markup_hint": "Markup: the app renders {name} (Paraglide's parts API)"
+    "markup_hint": "Markup: the app renders {name} (Paraglide's parts API)",
+    "markup": "Markup",
+    "markup_intro": "Tags around the selected text. Your app decides how they look.",
+    "markup_link": "Link",
+    "markup_strong": "Bold",
+    "markup_em": "Italic",
+    "markup_br": "Line break"
   },
   "variants": {
     "varies_on": "Varies on",
@@ -368,5 +378,92 @@
     "duplicate_variant": "Two cases match {match}; the second is never used.",
     "fix_fallback": "Add “otherwise”",
     "fix_gap": "Add {categories}"
+  },
+  "create": {
+    "title": "New key",
+    "mode_label": "How many",
+    "mode_one": "One key",
+    "mode_many": "Several at once",
+    "add": "New key",
+    "add_in": "Add a key in {path}",
+    "add_at_root": "Add a key at the root level",
+    "add_menu": "Add at {key}",
+    "add_beside": "Next to it",
+    "add_below": "Below it, as a new level",
+    "create_named": "Create {key}",
+    "no_keys": "There are no keys yet.",
+    "key_label": "Key",
+    "key_placeholder": "e.g. admin.newarea.buttons",
+    "key_hint": "A dot makes a new level. Levels that don't exist are created for you.",
+    "folder_label": "Put in folder",
+    "folder_placeholder": "root level",
+    "folder_hint": "Applies to every row. Leave empty for the root level. New folders are created for you.",
+    "folders": "Folders",
+    "folders_hint": "↑↓ choose · Enter or Tab open the folder",
+    "level_new": "new",
+    "level_key": "key",
+    "error_empty": "Give the key a name.",
+    "error_empty_level": "A level has no name. Write something between and after the dots.",
+    "error_invalid": "{level} can't be used. Use letters, digits, _ and -, with a dot between levels.",
+    "error_exists": "The key already exists.",
+    "error_twice": "The key is on more than one row.",
+    "open_existing": "Open it",
+    "under_text": "{parent} already has a text of its own. It is kept, and the new key is written next to it in the file.",
+    "over_folder": "{key} is a folder (keys in it: {count}). It can have a text of its own, but then the folder's keys are rewritten with dotted names in the file. To avoid that, pick a name in the folder, e.g. {suggestion}.",
+    "source_label": "Saved in",
+    "kind_label": "What kind of text is it?",
+    "plain_title": "Always the same text",
+    "plain_text": "Save, Hi {example}. Can have variables.",
+    "variable_number": "Variable with the number",
+    "variable_value": "Variable with the value",
+    "variable_hint": "The name your app passes the value in as.",
+    "exact_label": "Own text for exact numbers",
+    "exact_hint": "E.g. 0 for “Your cart is empty”.",
+    "values_label": "Values with their own text",
+    "values_hint": "Type a value and press Enter. All other values get the “Otherwise” text.",
+    "chip_remove": "Remove {value}",
+    "chip_number": "Write a whole number, e.g. 0.",
+    "chip_value": "A value can't contain =, * or a comma, or be called other.",
+    "combine_hint": "Should the text vary on more than one thing? Create the key, open it and add more under Vary.",
+    "texts_heading": "Texts",
+    "texts_hint": "Languages you leave empty show up as missing until someone translates them.",
+    "show_hidden": "Show hidden languages too: {locales}",
+    "ph_plain": "e.g. Save changes",
+    "ph_one": "e.g. {variable} item",
+    "ph_other": "e.g. {variable} items",
+    "ph_exact": "e.g. Your cart is empty",
+    "ph_ordinal": "e.g. {variable}th place",
+    "ph_value": "The text when {variable} is {value}",
+    "ph_otherwise": "The text for all other values",
+    "submit": "Create",
+    "submit_next": "Create and add another",
+    "submit_many": [
+      {
+        "declarations": [
+          "input count",
+          "local countPlural = count: plural"
+        ],
+        "selectors": [
+          "countPlural"
+        ],
+        "match": {
+          "countPlural=one": "Create {count} key",
+          "countPlural=*": "Create {count} keys"
+        }
+      }
+    ],
+    "cancel": "Cancel",
+    "created": "Created:",
+    "fix_texts": "Fix the texts that are marked.",
+    "many_intro": "Write one key per row, or paste rows from a spreadsheet (the key, then one column per language). If you leave the key empty it is made from the text.",
+    "many_key": "Key",
+    "many_remove": "Remove the row",
+    "many_empty": "Write at least one row.",
+    "many_fix": "Fix the rows that are marked. Nothing has been created yet.",
+    "many_variants": "Texts that vary by count or value are created under One key.",
+    "discard_title": "Discard what you have written?",
+    "discard_text": "None of it is saved yet.",
+    "discard": "Discard",
+    "keep": "Keep writing"
   }
 }

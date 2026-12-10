@@ -14,7 +14,8 @@ import {
   type SortColumn,
   warningLocales,
 } from "../shared/filter.ts";
-import type { Declaration, Entry, MessageDraft } from "../shared/types.ts";
+import { checkKey, indexKeys, normalizeKey } from "../shared/create.ts";
+import type { CreateRequest, Declaration, Entry, MessageDraft } from "../shared/types.ts";
 import { useCatalog } from "./api.ts";
 import { moveLocale, orderLocales, useStoredFlag, useViewState, withColumnFilter, withGroupFilter, type Filter } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
@@ -25,11 +26,12 @@ import { FilesDialog } from "./components/FilesDialog.tsx";
 import { Flag } from "./components/Flag.tsx";
 import { Pager } from "./components/Pager.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
-import { Folder, PanelLeft } from "./components/icons.tsx";
+import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
+import { Folder, PanelLeft, Plus } from "./components/icons.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
-  const { catalog, error, connection, lastExternalReload, save } = useCatalog();
+  const { catalog, error, connection, lastExternalReload, save, create } = useCatalog();
   const [view, setView] = useViewState();
   const searchRef = useRef<HTMLInputElement>(null);
   const query = useDeferredValue(view.query);
@@ -222,11 +224,52 @@ export function App() {
     [save],
   );
 
-  // "/" or Ctrl/Cmd+K focuses the search field.
+  // Adding keys: what the new key starts with ("exempel.shop."); undefined while the dialog is closed.
+  const [adding, setAdding] = useState<string>();
+  const addIn = useCallback((path: string) => setAdding(path ? `${path}.` : ""), []);
+  /** The folder being worked in: the open record's, or the one shown. */
+  const here = view.key ? parentOf(view.key) : view.scope;
+  const onCreate = useCallback(
+    async (request: CreateRequest) => {
+      const entries = await create(request);
+      setPinned((current) => new Set([...current, ...entries.map((e) => e.key)]));
+      return entries;
+    },
+    [create],
+  );
+  // A created key is shown where it landed: its row, or its record when one was open.
+  const [reveal, setReveal] = useState<string>();
+  const onRevealed = useCallback(() => setReveal(undefined), []);
+  const onCreated = (keys: string[]) => {
+    setAdding(undefined);
+    const first = keys[0];
+    if (!first) return;
+    if (view.key) return setView({ key: first });
+    if (!keys.every((key) => inScope(key, view.scope, view.recursive))) {
+      setView({ scope: parentOf(first), query: "", filter: "all", groups: {}, columns: {} });
+    }
+    // Once the dialog is gone and has let go of the focus.
+    setTimeout(() => setReveal(first), 350);
+  };
+  useEffect(() => {
+    if (!reveal || !view.size) return;
+    const at = units.findIndex((unit) => unit.item?.entry.key === reveal);
+    const target = Math.floor(at / view.size) + 1;
+    if (at !== -1 && target !== page) setView({ page: target });
+  }, [reveal, units, view.size, page, setView]);
+
+  // "/" or Ctrl/Cmd+K focuses the search field, N adds a key (next to the one focused in the table).
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      const typing = target.closest("input, textarea, [contenteditable]");
+      const typing = target.closest("input, textarea, select, [contenteditable]");
+      if (target.closest("[role=dialog], [role=alertdialog], [role=menu]")) return;
+      if (e.key.toLowerCase() === "n" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        const focused = target.closest<HTMLElement>("[data-key]")?.dataset["key"];
+        addIn(focused !== undefined ? parentOf(focused) : here);
+        return;
+      }
       if ((e.key === "/" && !typing) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) {
         e.preventDefault();
         searchRef.current?.focus();
@@ -235,7 +278,7 @@ export function App() {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [addIn, here]);
 
   if (!catalog) {
     return (
@@ -253,6 +296,10 @@ export function App() {
       ({ entry, issues }) =>
         inScope(entry.key, view.scope) && matchesSearch(entry) && passesFilter(issues, view.filter) && passesGroups(entry),
     );
+
+  // A search for a key that doesn't exist is a good start for creating it.
+  const searchedKey = normalizeKey(view.query.trim());
+  const creatable = /^[^\s":!]+$/.test(view.query.trim()) && !checkKey(searchedKey, indexKeys(catalog.entries.map((e) => e.key))).error ? searchedKey : undefined;
 
   const scopeSegments = view.scope ? view.scope.split(".") : [];
   const projectName = catalog.projectPath.split(/[\\/]/).slice(-2).join("/");
@@ -400,6 +447,7 @@ export function App() {
               onScope={(scope) => setView({ scope })}
               recursive={view.recursive}
               onRecursive={(recursive) => setView({ recursive })}
+              onAdd={addIn}
             />
           </div>
         </aside>
@@ -470,9 +518,13 @@ export function App() {
                 )}
               </div>
             )}
+            <Button size="sm" className="ml-auto h-7 text-xs" onPress={() => addIn(here)} aria-keyshortcuts="n">
+              <Plus className="size-3.5" />
+              <span className="btn-label">{m["create.add"]()}</span>
+            </Button>
             <ToggleButton
               size="sm"
-              className="ml-auto h-7 text-xs"
+              className="h-7 text-xs"
               isSelected={view.grouped}
               onChange={(grouped) => setView({ grouped })}
             >
@@ -538,6 +590,9 @@ export function App() {
               onMoveLocale={onMoveLocale}
               onOpen={openRecord}
               initialKey={returnTo.current}
+              onAdd={addIn}
+              revealKey={reveal}
+              onRevealed={onRevealed}
             />
           ) : onlyInSubfolders ? (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">
@@ -551,10 +606,20 @@ export function App() {
           ) : (
             <div className="grid flex-1 place-items-center p-8 text-center text-muted">
               <div>
-                <p className="mb-3">{m["empty.no_match"]()}</p>
-                <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {}, columns: {} })}>
-                  <span className="btn-label">{m["empty.clear"]()}</span>
-                </Button>
+                <p className="mb-3">{catalog.entries.length ? m["empty.no_match"]() : m["create.no_keys"]()}</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {catalog.entries.length > 0 && (
+                    <Button variant="secondary" size="sm" onPress={() => setView({ scope: "", query: "", filter: "all", groups: {}, columns: {} })}>
+                      <span className="btn-label">{m["empty.clear"]()}</span>
+                    </Button>
+                  )}
+                  {(creatable || catalog.entries.length === 0) && (
+                    <Button size="sm" onPress={() => setAdding(creatable ?? "")}>
+                      <Plus className="size-3.5" />
+                      <span className="btn-label">{creatable ? m["create.create_named"]({ key: creatable }) : m["create.add"]()}</span>
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -623,7 +688,11 @@ export function App() {
           <Kbd>
             <Kbd.Content>Alt+Enter</Kbd.Content>
           </Kbd>{" "}
-          {m["footer.hint_open_record"]()}
+          {m["footer.hint_open_record"]()} ·{" "}
+          <Kbd>
+            <Kbd.Content>N</Kbd.Content>
+          </Kbd>{" "}
+          {m["footer.hint_new_key"]()}
             </>
           )}
         </span>
@@ -638,6 +707,18 @@ export function App() {
         <ThemeToggle />
         <LanguageMenu />
       </footer>
+      <NewKeyDialog
+        initial={adding}
+        onClose={() => setAdding(undefined)}
+        catalog={catalog}
+        locales={locales}
+        onCreate={onCreate}
+        onDone={onCreated}
+        onOpenKey={(key) => {
+          setAdding(undefined);
+          setView({ key });
+        }}
+      />
       <FilesDialog isOpen={filesOpen} onOpenChange={setFilesOpen} />
     </div>
   );

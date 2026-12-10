@@ -117,6 +117,8 @@ export function Record(props: {
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      // A dialog on top has the keyboard.
+      if ((e.target as HTMLElement).closest?.("[role=dialog], [role=alertdialog]")) return;
       if (e.altKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
         const step = e.key === "ArrowUp" ? -1 : 1;
         if (!canStep(step)) return;

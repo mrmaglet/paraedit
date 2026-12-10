@@ -393,3 +393,35 @@ export function tokenize(text: string): Token[] {
   flush(text.length);
   return tokens;
 }
+
+// ---------------------------------------------------------------------------
+// Typing braces
+
+/** Where the closed placeholder around a caret starts, finished or not (`{}`, `{na}`); undefined outside one. */
+export function placeholderAt(text: string, caret: number): number | undefined {
+  return tokenize(text).find((t) => t.start < caret && caret < t.start + t.raw.length && t.raw.startsWith("{") && t.raw.endsWith("}"))?.start;
+}
+
+const isEscaped = (text: string, at: number) => /\\*$/.exec(text.slice(0, at))![0].length % 2 === 1;
+
+/**
+ * What a key does to braces beyond the ordinary, as in a code editor: `{` adds
+ * its `}` or goes around a selected word, `}` steps over the one already there,
+ * and Backspace in an empty pair removes both. Undefined: the key does what it
+ * always does. `insert` replaces `from`–`to`, and the caret ends up at `caret`.
+ */
+export function braceEdit(text: string, start: number, end: number, key: string): { from: number; to: number; insert: string; caret: number } | undefined {
+  if (key === "{") {
+    // `\{` is a literal brace, and a placeholder can't hold another.
+    if (isEscaped(text, start) || placeholderAt(text, start) !== undefined) return undefined;
+    const selected = text.slice(start, end);
+    if (NAME.test(selected)) return { from: start, to: end, insert: `{${selected}}`, caret: end + 2 };
+    // Right before a word the brace is meant for that word.
+    if (/^[\p{L}\p{N}_$#/}]/u.test(text.slice(end))) return undefined;
+    return { from: start, to: end, insert: "{}", caret: start + 1 };
+  }
+  if (start !== end || text[start] !== "}") return undefined;
+  if (key === "}" && placeholderAt(text, start) !== undefined) return { from: start, to: start, insert: "", caret: start + 1 };
+  if (key === "Backspace" && text[start - 1] === "{" && !isEscaped(text, start - 1)) return { from: start - 1, to: start + 1, insert: "", caret: start - 1 };
+  return undefined;
+}

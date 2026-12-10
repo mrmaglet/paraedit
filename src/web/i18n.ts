@@ -29,6 +29,12 @@ export function describe(problem: Problem): string {
       return m["errors.unknown_locale"]({ locale: p["locale"] ?? "" });
     case "unknown_key":
       return m["errors.unknown_key"]({ key: p["key"] ?? "" });
+    case "invalid_key":
+      return m["errors.invalid_key"]({ key: p["key"] ?? "" });
+    case "duplicate_key":
+      return m["errors.duplicate_key"]({ key: p["key"] ?? "" });
+    case "create_failed":
+      return m["errors.create_failed"]();
     case "not_editable":
       return m["errors.not_editable"]();
     case "bad_request":

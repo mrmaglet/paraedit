@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Label, SearchField, Switch, Tooltip } from "@heroui/react";
 import { filterTree, type TreeNode } from "../../shared/filter.ts";
-import { ChevronRight, Folder } from "./icons.tsx";
+import { ChevronRight, Folder, Plus } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
 import { m } from "../i18n.ts";
 
@@ -14,8 +14,10 @@ export function Sidebar(props: {
   /** Folders show the keys of their subfolders too. */
   recursive: boolean;
   onRecursive: (recursive: boolean) => void;
+  /** Starts a new key in a folder ("" is the root level). */
+  onAdd: (path: string) => void;
 }) {
-  const { scope, onScope, locales, recursive, onRecursive } = props;
+  const { scope, onScope, locales, recursive, onRecursive, onAdd } = props;
   // Without folders in folders there is nothing to choose.
   const nested = props.tree.children.some((child) => child.children.length > 0);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
@@ -77,6 +79,7 @@ export function Sidebar(props: {
           highlight=""
           onSelect={() => onScope("")}
           onToggle={() => {}}
+          onAdd={() => onAdd("")}
         />
         {tree.children.map((child) => (
           <Branch
@@ -90,6 +93,7 @@ export function Sidebar(props: {
             recursive={recursive}
             onScope={onScope}
             onToggle={toggle}
+            onAdd={onAdd}
           />
         ))}
         {deferred.trim() && tree.children.length === 0 && <li className="px-3 py-2 text-xs text-muted">{m["tree.no_folders"]()}</li>}
@@ -108,8 +112,9 @@ function Branch(props: {
   recursive: boolean;
   onScope: (scope: string) => void;
   onToggle: (path: string) => void;
+  onAdd: (path: string) => void;
 }) {
-  const { node, depth, scope, open, locales, highlight, recursive, onScope, onToggle } = props;
+  const { node, depth, scope, open, locales, highlight, recursive, onScope, onToggle, onAdd } = props;
   const hasChildren = node.children.length > 0;
   const expanded = hasChildren ? open.has(node.path) : undefined;
   return (
@@ -125,6 +130,7 @@ function Branch(props: {
         highlight={highlight}
         onSelect={() => onScope(node.path)}
         onToggle={() => onToggle(node.path)}
+        onAdd={() => onAdd(node.path)}
       />
       {expanded &&
         node.children.map((child) => (
@@ -146,8 +152,10 @@ function Row(props: {
   highlight: string;
   onSelect: () => void;
   onToggle: () => void;
+  onAdd: () => void;
 }) {
-  const { label, node, count, depth, selected, expanded, locales, highlight, onSelect, onToggle } = props;
+  const { label, node, count, depth, selected, expanded, locales, highlight, onSelect, onToggle, onAdd } = props;
+  const addLabel = node.path ? m["create.add_in"]({ path: node.path }) : m["create.add_at_root"]();
   return (
     <li role="treeitem" aria-selected={selected} aria-expanded={expanded}>
       <div
@@ -182,7 +190,19 @@ function Row(props: {
         </button>
         {node.missing > 0 && <GapBadge node={node} label={label} locales={locales} />}
         {node.warnings > 0 && <WarningBadge node={node} label={label} locales={locales} />}
-        <span className="text-xs text-muted tabular-nums">{count}</span>
+        {/* The button lies on top of the count and takes its place while the row is pointed at, so nothing moves. */}
+        <span className="relative min-w-4 text-right text-xs text-muted tabular-nums">
+          <span className="group-focus-within:invisible group-hover:invisible">{count}</span>
+          <button
+            type="button"
+            onClick={onAdd}
+            aria-label={addLabel}
+            title={addLabel}
+            className="invisible absolute top-1/2 -right-1 grid size-5 -translate-y-1/2 place-items-center rounded text-muted group-focus-within:visible group-hover:visible hover:bg-background hover:text-accent"
+          >
+            <Plus className="size-3.5" />
+          </button>
+        </span>
       </div>
     </li>
   );

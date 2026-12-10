@@ -1,6 +1,6 @@
 # paraedit guide
 
-The details behind the [README](../README.md): search syntax, message files, message syntax and variants.
+The details behind the [README](../README.md): search syntax, adding keys, message files, message syntax and variants.
 
 ## Searching
 
@@ -20,6 +20,40 @@ Terms are separated by spaces, and all of them must match. Matching ignores case
 | `"log in"` | several words as one term |
 
 When the query is exactly a namespace, press <kbd>Enter</kbd> to open it as a folder. A folder shows the keys of its subfolders too; turn off *Show keys from subfolders* above the tree to see only the keys directly in it. Press <kbd>/</kbd> or <kbd>Ctrl</kbd>+<kbd>K</kbd> to jump to the search field. Scope, search, filter and hidden languages are kept in the URL, so reloading or sharing the link shows the same view.
+
+## Adding keys
+
+| Start from | The new key starts in |
+| --- | --- |
+| **New key** | the folder that is open |
+| <kbd>N</kbd> | the folder of the selected cell, or else the folder that is open |
+| <kbd>+</kbd> on a folder in the tree, or on a group in the table | that folder |
+| <kbd>+</kbd> on a key | the same folder (*Next to it*), or a new level under the key (*Below it*) |
+| **Create …** when a search for a key finds nothing | the path you searched for |
+
+Write the key with a dot between levels, e.g. `admin.newarea.buttons`. Existing folders are suggested as you type, and the levels that will be created are marked *new*. Languages you leave empty show up as missing.
+
+### One key
+
+Choose what kind of text it is, and paraedit writes the declarations, selectors and match cases for you:
+
+- **Always the same text** – can still have variables; type `{` to add one.
+- **By count** – each language gets its own plural forms. Add exact numbers, e.g. 0 for "Your cart is empty".
+- **By rank** – 1st, 2nd, 3rd.
+- **By value** – list the values that have their own text. All others get the *Otherwise* text.
+
+To vary a text on more than one variable, create the key, open it and use *Vary…*.
+
+### Several at once
+
+Write one key per row, or paste rows from a spreadsheet: the key, then one column per language. A header row with language codes is optional. If you leave a key empty, it is made from the text. Either all rows are created or, if something is wrong, none.
+
+### Text and folder with the same name
+
+A key can have a text and also have keys below it, but nested JSON can't express that, so one of them is written with a dotted name:
+
+- A key below an existing text, such as `checkout.button` when `checkout` is a text, is written next to it as `"checkout.button"`.
+- A text in a folder's place makes the folder's keys get dotted names in the file. They work as before, but the diff is larger, so paraedit warns first.
 
 ## Message files
 
@@ -52,7 +86,7 @@ Cells show and take Paraglide's message syntax, just as it appears in the JSON f
 - `{#link}terms{/link}`, `{#br/}` – markup, for Paraglide's `parts()` API.
 - `\{` and `\}` are literal braces, `\\` is a literal backslash.
 
-A variable that the base language doesn't have is flagged, and so is one that the base language has but the translation is missing. You don't have to type formatters: click a placeholder under a field in the form and pick how it is shown.
+A variable that the base language doesn't have is flagged, and so is one that the base language has but the translation is missing. Typing `{` adds the closing `}` and suggests the key's variables, and mistakes in the syntax are pointed out when you leave the field or save. You don't have to type formatters: click a placeholder under a field in the form and pick how it is shown.
 
 ## Variants
 
@@ -73,6 +107,6 @@ The interface is itself translated with Paraglide JS (`project.inlang/` and `mes
 ## Limitations
 
 - Expressions with a literal instead of a variable (`{|text| :fn}`), which other inlang plugins can create, are read-only: the message-format plugin can't write them.
-- You can't add, rename or delete keys. paraedit edits translations of keys that exist in at least one language.
+- You can't rename or delete keys.
 - Only the message-format plugin's `pathPattern` files are watched for changes. Other plugins can be read and written, but changes made to their files outside paraedit aren't picked up automatically.
 - Loading and saving go through `@inlang/sdk`, which writes its own helper files inside `project.inlang/` (`cache/`, `.lix/`, a `.gitignore` that ignores them, …), just like Paraglide's own tooling.

@@ -127,3 +127,9 @@ export const Moon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
   </svg>
 );
+
+export const Plus = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}>
+    <path d="M5 12h14M12 5v14" />
+  </svg>
+);

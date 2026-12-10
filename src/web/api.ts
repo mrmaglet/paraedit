@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Catalog, Entry, ErrorResponse, SaveRequest, SaveResponse, Setup, SetupAction } from "../shared/types.ts";
+import type { Catalog, CreateRequest, CreateResponse, Entry, ErrorResponse, SaveRequest, SaveResponse, Setup, SetupAction } from "../shared/types.ts";
+import { compareKeys } from "../shared/filter.ts";
 import { ApiError, type Problem } from "./i18n.ts";
 
 export type Connection = "connecting" | "live" | "offline";
@@ -11,6 +12,8 @@ export type CatalogState = {
   /** Set briefly when the files changed on disk and the catalog was reloaded. */
   lastExternalReload: Date | undefined;
   save: (request: SaveRequest) => Promise<Entry>;
+  /** Creates keys, all or none. */
+  create: (request: CreateRequest) => Promise<Entry[]>;
 };
 
 async function fetchCatalog(): Promise<Catalog> {
@@ -85,7 +88,27 @@ export function useCatalog(): CatalogState {
     return body.entry;
   }, []);
 
-  return { catalog, error, connection, lastExternalReload, save };
+  const create = useCallback(async (request: CreateRequest): Promise<Entry[]> => {
+    const res = await fetch("/api/keys", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(request),
+    });
+    const body = (await res.json()) as CreateResponse;
+    if ("error" in body) throw new ApiError(body.code, body.error, body.params);
+    revision.current = Math.max(revision.current, body.revision);
+    const added = new Set(body.entries.map((e) => e.key));
+    setCatalog((current) =>
+      current && {
+        ...current,
+        revision: body.revision,
+        entries: [...current.entries.filter((e) => !added.has(e.key)), ...body.entries].sort((a, b) => compareKeys(a.key, b.key)),
+      },
+    );
+    return body.entries;
+  }, []);
+
+  return { catalog, error, connection, lastExternalReload, save, create };
 }
 
 export async function fetchSetup(): Promise<Setup> {

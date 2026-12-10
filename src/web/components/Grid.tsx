@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DOMAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
-import { Tooltip } from "@heroui/react";
+import { Button, Dropdown, Label } from "@heroui/react";
 import type { Cell, Declaration, Entry, MessageDraft } from "../../shared/types.ts";
 import { cellIsEmpty, lastSegment, parentOf, type Issues, type Sort, type SortColumn } from "../../shared/filter.ts";
 import { skeletonFor, type MessageProblem } from "../../shared/message.ts";
@@ -9,7 +9,7 @@ import { m } from "../i18n.ts";
 import { MessageText } from "./MessageText.tsx";
 import { MatchLabel, problemText } from "./Variants.tsx";
 import { cellDraft } from "./MessageField.tsx";
-import { Check, Copy, Lock, Search, Warning } from "./icons.tsx";
+import { Check, Copy, Lock, Plus, Search, Warning } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
 
 export type GridRow =
@@ -70,8 +70,13 @@ export function Grid(props: {
   onOpen: (key: string) => void;
   /** Key whose row is scrolled to and focused on mount, e.g. the record just closed. */
   initialKey?: string;
+  /** Starts a new key below a path: a folder, or a key that gets a level of its own. */
+  onAdd: (path: string) => void;
+  /** A key to scroll to and focus as soon as it is among the rows, e.g. one just created. */
+  revealKey: string | undefined;
+  onRevealed: () => void;
 }) {
-  const { rows, locales, baseLocale, scope, onScope, onSave, onSaveMessages, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, groupFilterFields, columnFilters, onColumnFilter, onMoveLocale, onOpen, initialKey } = props;
+  const { rows, locales, baseLocale, scope, onScope, onSave, onSaveMessages, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, groupFilterFields, columnFilters, onColumnFilter, onMoveLocale, onOpen, initialKey, onAdd, revealKey, onRevealed } = props;
   // Column drag: the locale being dragged, and where it would land.
   const [dragged, setDragged] = useState<string>();
   const [dropAt, setDropAt] = useState<{ locale: string; after: boolean }>();
@@ -80,6 +85,8 @@ export function Grid(props: {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<Pos>();
   const [editing, setEditing] = useState<Pos>();
+  /** The key just revealed, whose row lights up for a moment. */
+  const [fresh, setFresh] = useState<string>();
 
   const entryIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -209,6 +216,13 @@ export function Grid(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!revealKey || !entryIndex.has(revealKey)) return;
+    focusCell({ key: revealKey, locale: locales[0]! });
+    setFresh(revealKey);
+    onRevealed();
+  }, [revealKey, entryIndex, focusCell, locales, onRevealed]);
+
   // Drop the active/editing cell if it is filtered away.
   useEffect(() => {
     if (active && !entryIndex.has(active.key)) setActive(undefined);
@@ -335,6 +349,7 @@ export function Grid(props: {
                     path={row.path}
                     scope={scope}
                     onScope={onScope}
+                    onAdd={() => onAdd(row.path)}
                     locales={locales}
                     gridStyle={gridStyle}
                     filters={groupFilters[row.path] ?? {}}
@@ -354,10 +369,11 @@ export function Grid(props: {
                 ref={virtualizer.measureElement}
                 data-index={item.index}
                 role="row"
-                className="absolute inset-x-0 top-0 grid border-b border-separator hover:bg-surface-secondary/40"
+                className={`absolute inset-x-0 top-0 grid border-b border-separator hover:bg-surface-secondary/40 ${fresh === entry.key ? "row-fresh" : ""}`}
+                onAnimationEnd={(e) => e.animationName === "row-fresh" && setFresh(undefined)}
                 style={{ ...style, ...gridStyle }}
               >
-                <KeyCell entryKey={entry.key} full={flat} source={entry.source} onOpen={() => onOpen(entry.key)} />
+                <KeyCell entryKey={entry.key} full={flat} source={entry.source} onOpen={() => onOpen(entry.key)} onAdd={onAdd} />
                 {locales.map((locale) => {
                   const pos: Pos = { key: entry.key, locale };
                   const isEditing = editing?.key === entry.key && editing.locale === locale;
@@ -446,6 +462,7 @@ function GroupHeader(props: {
   path: string;
   scope: string;
   onScope: (scope: string) => void;
+  onAdd: () => void;
   locales: string[];
   gridStyle: CSSProperties;
   /** By column: "key" or a locale. */
@@ -456,9 +473,10 @@ function GroupHeader(props: {
   onFocusChange: (focused: boolean) => void;
   onLeave: (column: string, to: "first" | "back") => void;
 }) {
-  const { path, scope, onScope, locales, gridStyle, filters, fields, onFilter, onFocusChange, onLeave } = props;
+  const { path, scope, onScope, onAdd, locales, gridStyle, filters, fields, onFilter, onFocusChange, onLeave } = props;
   const segments = path ? path.split(".") : [];
   const name = path || m["grid.root_level"]();
+  const addLabel = path ? m["create.add_in"]({ path }) : m["create.add_at_root"]();
   const filter = (column: string, label: string, wide: boolean) =>
     (fields || filters[column]) && (
     <ColumnFilter
@@ -473,7 +491,7 @@ function GroupHeader(props: {
     />
   );
   return (
-    <div className="grid border-b border-separator bg-surface-secondary text-xs" style={gridStyle}>
+    <div className="group/header grid border-b border-separator bg-surface-secondary text-xs" style={gridStyle}>
       <div role="rowheader" className="flex min-w-0 items-center gap-1 py-1 pr-1.5 pl-3">
         <div className="flex min-w-0 shrink items-center gap-1 overflow-hidden whitespace-nowrap">
           {segments.length === 0 ? (
@@ -501,6 +519,17 @@ function GroupHeader(props: {
         </div>
         {/* The key filter follows the group's name directly. */}
         <div className="ml-1 flex">{filter("key", m["grid.key_column"](), false)}</div>
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={onAdd}
+          aria-label={addLabel}
+          title={addLabel}
+          // At the edge, clear of the filter that unfolds. Always has its place, and never sets the row's height: nothing moves when it shows.
+          className="invisible -my-1 ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted group-hover/header:visible hover:bg-default hover:text-accent pointer-coarse:visible"
+        >
+          <Plus className="size-3.5" />
+        </button>
       </div>
       {locales.map((locale) => (
         <div key={locale} role="gridcell" className="flex min-w-0 items-center gap-2 px-1.5 py-1">
@@ -709,8 +738,9 @@ function SortButton(props: { label: string; dir: "asc" | "desc" | undefined; onP
   );
 }
 
-function KeyCell(props: { entryKey: string; full: boolean; source: string | undefined; onOpen: () => void }) {
-  const { entryKey, full, source, onOpen } = props;
+function KeyCell(props: { entryKey: string; full: boolean; source: string | undefined; onOpen: () => void; onAdd: (path: string) => void }) {
+  const { entryKey, full, source, onOpen, onAdd } = props;
+  const parent = parentOf(entryKey);
   const [copied, setCopied] = useState(false);
   return (
     <div role="rowheader" className="group flex min-w-0 items-start gap-1 px-3 py-3">
@@ -738,6 +768,34 @@ function KeyCell(props: { entryKey: string; full: boolean; source: string | unde
       >
         {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
       </button>
+      <Dropdown>
+        <Button
+          size="sm"
+          variant="ghost"
+          isIconOnly
+          excludeFromTabOrder
+          aria-label={m["create.add_menu"]({ key: entryKey })}
+          className="invisible mt-px size-[18px] min-w-0 shrink-0 rounded p-0 text-muted group-hover:visible hover:text-foreground aria-expanded:visible"
+        >
+          <Plus className="size-3.5" />
+        </Button>
+        <Dropdown.Popover placement="bottom start">
+          <Dropdown.Menu aria-label={m["create.add_menu"]({ key: entryKey })} onAction={(id) => onAdd(id === "below" ? entryKey : parent)}>
+            <Dropdown.Item id="beside" textValue={m["create.add_beside"]()}>
+              <div>
+                <Label>{m["create.add_beside"]()}</Label>
+                <p className="font-mono text-xs text-muted">{parent ? `${parent}.…` : "…"}</p>
+              </div>
+            </Dropdown.Item>
+            <Dropdown.Item id="below" textValue={m["create.add_below"]()}>
+              <div>
+                <Label>{m["create.add_below"]()}</Label>
+                <p className="font-mono text-xs text-muted">{`${entryKey}.…`}</p>
+              </div>
+            </Dropdown.Item>
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
     </div>
   );
 }
