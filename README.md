@@ -26,7 +26,7 @@ Add a script to your `package.json`:
 }
 ```
 
-Run it, and your browser opens at `http://localhost:4747`:
+Run it, and your browser opens:
 
 ```sh
 npm run translations
@@ -81,36 +81,45 @@ npm run translations -- --project apps/web/project.inlang
 | Option | |
 | --- | --- |
 | `-p`, `--project <path>` | The inlang project folder to open |
-| `--port <number>` | Port to use (default 4747, or the next free one) |
+| `--port <number>` | Port to use (a free one by default) |
 | `--no-open` | Don't open the browser |
 
 ## Features
 
-| | |
-| --- | --- |
-| **Table editing** | Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> goes to the next language. |
-| **Full-page editing** | Open a key with <kbd>Alt</kbd>+<kbd>Enter</kbd> to see all its languages, variables and previews on one page. |
-| **Table or key panel** | Browse the keys in a table, or in a panel with the open key beside it. Both side panels can be resized by dragging, and the key list has its own filter. |
-| **New keys** | Press <kbd>N</kbd>, or <kbd>+</kbd> on a folder or key. Write `admin.newarea.buttons` and the levels are created for you, or paste a whole list from a spreadsheet. |
-| **Rename and delete** | The pencil and trash icons on a key (in its form) or on a folder header rename or delete it. A folder takes every key below it along, in every language. Nothing changes unless all of it can be done. |
-| **Sort** | By key or by any language, within folders or as one flat list. Drag columns to reorder them. |
-| **Filter** | Per column, per folder, or only keys with missing translations or warnings. |
-| **Search** | Keys and texts together, or precisely: `shop.cart`, `sv:konto`, `de:!` (missing in German). |
-| **Folder tree** | Follows the nesting in your JSON and counts the gaps and warnings in each folder. |
-| **Warnings** | Catches variables that differ from the base language, missing plural forms and unknown formatters. |
-| **Syntax check** | **Check** in the header reads the files on disk and lists broken JSON, parse errors in placeholders and declarations, and unused variables, with line and column. Missing texts and warnings stay in the editor. It is a page of its own (`/check`), so you can open it in a tab beside the editor. |
-| **JSON preview** | See each language's message exactly as it is written in its file, with file name and line, and copy it. |
-| **Plurals and variants** | Vary a text by count, rank, value or exact number. Each language gets the plural forms it needs. |
-| **Formatting** | Show a variable as a price, measure, percentage, date or relative time without learning the syntax. |
-| **Live preview** | Change a test value and see the resulting text in every language. |
-| **Live reload** | Picks up changes from git or your editor. |
-| **Small diffs** | Keeps the order and nesting of your files, and uses your Prettier config if you have one. |
-| **Shareable views** | Search, sort and filters are kept in the URL. |
-| **Light and dark** | Follows your system, or switch with the button in the footer. The interface is in English and Swedish. |
+### Edit without friction
+- **Spreadsheet feel.** Click a cell and type. <kbd>Enter</kbd> saves and moves down, <kbd>Tab</kbd> goes to the next language.
+- **Full-page editing.** <kbd>Alt</kbd>+<kbd>Enter</kbd> opens a key with all its languages, variables and previews on one page.
+- **Table or key panel.** Browse in a table, or in a list with the open key beside it. Panels are resizable.
+- **New, renamed and deleted keys.** Write `admin.newarea.buttons` and the levels are created for you, or paste a whole list from a spreadsheet. Renaming or deleting a folder takes every key below it along, in every language, or does nothing at all.
+
+### Find your way
+- **Search** keys and texts together, or precisely: `shop.cart`, `sv:konto`, `de:!` (missing in German).
+- **Filter and sort** per column or folder, or show only keys with missing translations or warnings. Drag columns to reorder.
+- **Folder tree** that follows the nesting in your JSON and counts gaps and warnings per folder.
+- **Shareable views.** Search, sort and filters live in the URL.
+
+### Get it right
+- **Warnings** for variables that differ from the base language, missing plural forms and unknown formatters.
+- **Syntax check.** **Check** in the header lists broken JSON and placeholder errors with line and column, on a page you can keep in a tab of its own.
+- **JSON preview** shows each message exactly as written in its file, ready to copy.
+- **Live preview.** Change a test value and see the resulting text in every language.
+
+### Plurals, variants and formatting
+- **Plurals and variants.** Vary a text by count, rank, value or exact number. Each language gets the plural forms it needs.
+- **Formatting.** Show a variable as a price, measure, percentage, date or relative time without learning the syntax.
+
+### Fits your workflow
+- **Small diffs.** Your files keep their order and nesting, and your Prettier config is used if you have one.
+- **Live reload.** Picks up changes from git or your editor.
+- **Light and dark.** Follows your system. The interface is in English and Swedish.
 
 The [guide](docs/guide.md) covers search, adding keys, message syntax and variants in detail.
 
 ## Screenshots
+
+### Browse keys in a panel
+
+![The key panel: a list of keys on the left and the open key with all its languages beside it](docs/screenshots/panel.png)
 
 ### Full page: one key, every language
 
@@ -140,28 +149,21 @@ With `count` set to 3, English uses its general form and Polish its "few" form.
 
 ## Good to know
 
-- You can add keys, but not rename or delete them yet.
-- The first start needs internet access, because inlang downloads the plugins listed in `settings.json`.
-- The server only listens on `127.0.0.1`, so it can't be reached from other machines.
-- inlang writes some helper files inside `project.inlang/`, just as it does when you use Paraglide.
+- The first start needs an internet connection, because the plugins listed in `settings.json` are downloaded.
+- The editor runs only on your machine and can't be reached from others.
 
 ## Development
 
 ```sh
 bun install
-bun run dev        # API on :4748 against a copy of ./example in .dev/, Vite UI on http://localhost:5747
-bun run dev:reset  # throw away your dev edits and copy ./example again
-bun test           # unit tests + integration tests that edit a copy of ./example and check the JSON on disk
+bun run dev        # editor with hot reload, working on a copy of ./example
+bun run dev:reset  # start over from ./example
+bun test
 bun run typecheck
-bun run build      # dist/cli.js (Node) + dist/web (static UI)
-node dist/cli.js --project example
+bun run build
 ```
 
-`bun run dev` edits a gitignored copy of `example/` in `.dev/example/`, so the committed example (used by the tests and CI) stays untouched. The copy survives restarts; `bun run dev:reset` starts over from `example/`. Running `bun src/cli.ts` in the repo root opens paraglide-editor's own UI translations instead.
-
-CI (`.github/workflows/ci.yml`) type-checks and tests the code, builds it with Node, and smoke-tests `dist/cli.js` under Node. On every push to `main`, `.github/workflows/dist-branch.yml` commits the build to the `dist` branch, which is what installs from GitHub use.
-
-The runtime is plain Node (`node:http`, `node:fs`) with `@inlang/sdk` as its only dependency. The UI (React, Vite, Tailwind CSS v4, HeroUI v3) is built ahead of time into `dist/web`.
+`bun run dev` edits a gitignored copy of `example/`, so the committed example stays untouched.
 
 ## License
 
