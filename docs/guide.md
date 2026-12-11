@@ -7,7 +7,9 @@ The details behind the [README](../README.md): search syntax, adding keys, messa
 The buttons above the keys choose how you browse them. The browser remembers the choice, and nothing else changes it.
 
 - **Table** – a row per key and a column per language. Click a key's name, or press <kbd>Alt</kbd>+<kbd>Enter</kbd> in one of its cells, to open it on a page of its own; <kbd>Esc</kbd> goes back to its row. Choosing a folder, searching or filtering also goes back to the table.
-- **Key panel** – a list of the keys, with the open one beside it in all its languages. Folders, search and filters change the list, and its heading opens a menu that sorts the folders and the keys. <kbd>Esc</kbd> goes to the list, where <kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Enter</kbd> pick another key.
+- **Key panel** – a list of the keys, with the open one beside it in all its languages. Folders, search and filters change the list, and its heading opens a menu that sorts the folders and the keys. <kbd>Esc</kbd> goes to the list, where <kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Enter</kbd> pick another key. The filter above the list works like the key column's filter in the table.
+
+Drag the edge of the navigation panel or of the key list to resize it; the browser remembers the width.
 
 In both, <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> opens the previous or next key.
 
@@ -96,7 +98,7 @@ Before every save, paraglide-editor checks the files and reads in changes it has
 
 ### Syntax check
 
-**Check** in the header opens a report of what is wrong in the files on disk, not only what the editor has loaded. The arrow beside it opens the report in a new tab, so you can keep it next to the editor: it runs again by itself whenever the files change, and a key you click opens in the editor's tab. Each problem has its file, line and column, and the line as it is written, with the spot marked.
+**Check** in the header opens a report of what is wrong in the files on disk, not only what the editor has loaded. The report is a page of its own (`/check`), so you can keep it in a tab next to the editor: it runs again by itself whenever the files change. Each problem has its file, line and column, and the line as it is written, with the spot marked.
 
 It looks for what a hand edit or a merge can break, and what the editor can't show because it can't read it:
 
