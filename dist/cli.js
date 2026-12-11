@@ -1527,6 +1527,14 @@ var ProjectStore = class {
 	create(request) {
 		return this.#enqueue(() => this.#onLatest(() => this.#create(request)));
 	}
+	/** Gives keys new names (a folder is every key below it), all of them or none. */
+	rename(request) {
+		return this.#enqueue(() => this.#onLatest(() => this.#rename(request)));
+	}
+	/** Takes keys away from every language, all of them or none. */
+	removeKeys(request) {
+		return this.#enqueue(() => this.#onLatest(() => this.#removeKeys(request)));
+	}
 	/** Runs `task` between loads and saves, then reloads if it changed any watched file. */
 	change(task) {
 		return this.#enqueue(async () => {
@@ -1777,16 +1785,115 @@ var ProjectStore = class {
 			this.#catalog = await this.#buildCatalog();
 			this.#takeSnapshot();
 		} catch (error) {
-			for (const [file, content] of before) {
-				if (readOrNull(file) === content) continue;
-				if (content === null) fs.rmSync(file, { force: true });
-				else fs.writeFileSync(file, content);
-			}
-			await this.#load();
+			await this.#restore(before);
 			throw error;
 		}
 		return {
 			entries: this.catalog.entries.filter((e) => added.has(e.key)),
+			revision: this.catalog.revision
+		};
+	}
+	/** Puts the files back as they were and starts over from them, so nothing half-made is left in memory either. */
+	async #restore(before) {
+		for (const [file, content] of before) {
+			if (readOrNull(file) === content) continue;
+			if (content === null) fs.rmSync(file, { force: true });
+			else fs.writeFileSync(file, content);
+		}
+		await this.#load();
+	}
+	/** The sources that hold something of a key: its bundle, and each language's message. */
+	#sourcesOf(key) {
+		const owner = this.#owners.get(key);
+		return owner ? [.../* @__PURE__ */ new Set([owner.key, ...owner.locales.values()])] : [];
+	}
+	async #rename(request) {
+		const renames = request.renames.filter((r) => r.from !== r.to);
+		const moving = new Set(renames.map((r) => r.from));
+		for (const { from } of renames) if (!this.#owners.has(from)) throw new UserError("unknown_key", `Unknown key: ${from}`, { key: from });
+		const staying = this.catalog.entries.map((e) => e.key).filter((k) => !moving.has(k));
+		const added = /* @__PURE__ */ new Set();
+		for (const { to } of renames) {
+			const { error } = checkKey(to, indexKeys([...staying, ...added]));
+			if (error?.code === "exists" || added.has(to)) throw new UserError("duplicate_key", `The key already exists: ${to}`, { key: to });
+			if (error) throw new UserError("invalid_key", `Not a valid key: ${to}`, { key: to });
+			added.add(to);
+		}
+		if (renames.length === 0) return {
+			renamed: 0,
+			revision: this.catalog.revision
+		};
+		const all = indexKeys([...staying, ...added]);
+		const shared = [...added].some((key) => {
+			const check = checkKey(key, all);
+			return check.underText || check.overFolder;
+		});
+		const before = this.#readFiles(this.#messageFiles());
+		const touched = /* @__PURE__ */ new Set();
+		try {
+			const temporary = renames.map((r, i) => ({
+				...r,
+				via: `\u0000rename-${i}`
+			}));
+			for (const step of ["via", "to"]) for (const r of temporary) {
+				const [source, target] = step === "via" ? [r.from, r.via] : [r.via, r.to];
+				for (const index of this.#sourcesOf(r.from)) {
+					const { db } = this.#sources[index].project;
+					const bundle = await db.selectFrom("inlang_bundle").select(["declarations"]).where("id", "=", source).executeTakeFirst();
+					if (!bundle) continue;
+					await db.insertInto("inlang_bundle").values({
+						id: target,
+						declarations: bundle.declarations
+					}).execute();
+					await db.updateTable("inlang_message").set({ bundle_id: target }).where("bundle_id", "=", source).execute();
+					await db.deleteFrom("inlang_bundle").where("id", "=", source).execute();
+					touched.add(index);
+				}
+			}
+			for (const index of touched) await this.#writeSource(this.#sources[index]);
+			await this.#formatChanged(before);
+			const expected = new Map(renames.map((r) => [r.to, Object.keys(this.catalog.entries.find((e) => e.key === r.from)?.cells ?? {}).sort().join()]));
+			this.#catalog = await this.#buildCatalog();
+			this.#takeSnapshot();
+			const lost = this.catalog.entries.filter((e) => expected.has(e.key) && Object.keys(e.cells).sort().join() !== expected.get(e.key)).length;
+			if (shared && (lost > 0 || renames.some((r) => !this.#owners.has(r.to)))) throw new UserError("create_failed", "The plugin can't store a text and a folder with the same name. Nothing was changed.");
+		} catch (error) {
+			await this.#restore(before);
+			throw error;
+		}
+		return {
+			renamed: renames.length,
+			revision: this.catalog.revision
+		};
+	}
+	async #removeKeys(request) {
+		const keys = [...new Set(request.keys)];
+		for (const key of keys) if (!this.#owners.has(key)) throw new UserError("unknown_key", `Unknown key: ${key}`, { key });
+		if (keys.length === 0) return {
+			removed: 0,
+			revision: this.catalog.revision
+		};
+		const before = this.#readFiles(this.#messageFiles());
+		const touched = /* @__PURE__ */ new Set();
+		try {
+			for (const key of keys) for (const index of this.#sourcesOf(key)) {
+				const { db } = this.#sources[index].project;
+				const messages = await db.selectFrom("inlang_message").select(["id"]).where("bundle_id", "=", key).execute();
+				for (const { id } of messages) await db.deleteFrom("inlang_variant").where("message_id", "=", id).execute();
+				await db.deleteFrom("inlang_message").where("bundle_id", "=", key).execute();
+				await db.deleteFrom("inlang_bundle").where("id", "=", key).execute();
+				touched.add(index);
+			}
+			for (const index of touched) await this.#writeSource(this.#sources[index]);
+			await this.#formatChanged(before);
+			this.#catalog = await this.#buildCatalog();
+			this.#takeSnapshot();
+		} catch (error) {
+			await this.#restore(before);
+			throw error;
+		}
+		return {
+			removed: keys.length,
 			revision: this.catalog.revision
 		};
 	}
@@ -2497,6 +2604,18 @@ async function startServer(options) {
 			broadcast("saved", { revision: result.revision });
 			return;
 		}
+		if (url.pathname === "/api/keys/rename" && req.method === "POST") {
+			const result = await store.rename(parseRename(await readJson(req)));
+			sendJson(res, 200, result);
+			broadcast("saved", { revision: result.revision });
+			return;
+		}
+		if (url.pathname === "/api/keys/remove" && req.method === "POST") {
+			const result = await store.removeKeys(parseRemoveKeys(await readJson(req)));
+			sendJson(res, 200, result);
+			broadcast("saved", { revision: result.revision });
+			return;
+		}
 		if (url.pathname === "/api/setup" && req.method === "GET") {
 			sendJson(res, 200, readSetup(store.projectPath));
 			return;
@@ -2546,6 +2665,20 @@ async function startServer(options) {
 			await new Promise((resolve) => server.close(() => resolve()));
 		}
 	};
+}
+function parseRename(body) {
+	const renames = typeof body === "object" && body !== null ? body["renames"] : void 0;
+	const isPair = (r) => typeof r === "object" && r !== null && typeof r["from"] === "string" && typeof r["to"] === "string";
+	if (!Array.isArray(renames) || !renames.every(isPair)) throw new UserError("bad_request", "Expected { renames: [{ from, to }] }.");
+	return { renames: renames.map((r) => ({
+		from: r.from,
+		to: r.to
+	})) };
+}
+function parseRemoveKeys(body) {
+	const keys = typeof body === "object" && body !== null ? body["keys"] : void 0;
+	if (!Array.isArray(keys) || !keys.every((k) => typeof k === "string")) throw new UserError("bad_request", "Expected { keys: [string] }.");
+	return { keys };
 }
 function parseRemoveUnused(body) {
 	const variables = typeof body === "object" && body !== null ? body["variables"] : void 0;

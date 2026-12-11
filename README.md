@@ -92,6 +92,7 @@ npm run translations -- --project apps/web/project.inlang
 | **Full-page editing** | Open a key with <kbd>Alt</kbd>+<kbd>Enter</kbd> to see all its languages, variables and previews on one page. |
 | **Table or key panel** | Browse the keys in a table, or in a panel with the open key beside it. Both side panels can be resized by dragging, and the key list has its own filter. |
 | **New keys** | Press <kbd>N</kbd>, or <kbd>+</kbd> on a folder or key. Write `admin.newarea.buttons` and the levels are created for you, or paste a whole list from a spreadsheet. |
+| **Rename and delete** | The pencil and trash icons on a key (in its form) or on a folder header rename or delete it. A folder takes every key below it along, in every language. Nothing changes unless all of it can be done. |
 | **Sort** | By key or by any language, within folders or as one flat list. Drag columns to reorder them. |
 | **Filter** | Per column, per folder, or only keys with missing translations or warnings. |
 | **Search** | Keys and texts together, or precisely: `shop.cart`, `sv:konto`, `de:!` (missing in German). |
