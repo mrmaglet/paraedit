@@ -83,6 +83,11 @@ export type CreateKey = { key: string; declarations?: Declaration[]; messages: R
 /** Creates keys, all or none of them. `source` is the pathPattern to write to, for projects with several. */
 export type CreateRequest = { keys: CreateKey[]; source?: string };
 
+/** Declarations to take away from keys, if no language of the key uses them. */
+export type RemoveUnusedRequest = { variables: { key: string; name: string }[] };
+
+export type RemoveUnusedResponse = { removed: number; revision: number } | ErrorResponse;
+
 export type CreateResponse = { entries: Entry[]; revision: number } | ErrorResponse;
 
 /** Error codes the UI translates; `error` is an English fallback message. */

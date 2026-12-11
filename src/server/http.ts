@@ -6,7 +6,7 @@ import { ProjectStore, UserError } from "./project.ts";
 import { watchFiles } from "./watch.ts";
 import { applySetup, parseSetupAction, readSetup } from "./setup.ts";
 import { TextSyntaxError } from "../shared/text.ts";
-import type { CreateRequest, ErrorResponse, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
+import type { CreateRequest, ErrorResponse, RemoveUnusedRequest, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -86,6 +86,18 @@ export async function startServer(options: {
     if (url.pathname === "/api/reload" && req.method === "POST") {
       await store.reload();
       sendJson(res, 200, { revision: store.catalog.revision });
+      return;
+    }
+
+    if (url.pathname === "/api/check" && req.method === "GET") {
+      sendJson(res, 200, await store.check());
+      return;
+    }
+
+    if (url.pathname === "/api/check/unused" && req.method === "POST") {
+      const result = await store.removeUnused(parseRemoveUnused(await readJson(req)));
+      sendJson(res, 200, result);
+      if (result.removed > 0) broadcast("saved", { revision: result.revision });
       return;
     }
 
@@ -174,6 +186,17 @@ export async function startServer(options: {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+function parseRemoveUnused(body: unknown): RemoveUnusedRequest {
+  const variables = typeof body === "object" && body !== null ? (body as Record<string, unknown>)["variables"] : undefined;
+  if (
+    !Array.isArray(variables) ||
+    !variables.every((v: unknown) => typeof v === "object" && v !== null && typeof (v as Record<string, unknown>)["key"] === "string" && typeof (v as Record<string, unknown>)["name"] === "string")
+  ) {
+    throw new UserError("bad_request", "Expected { variables: [{ key, name }] }.");
+  }
+  return { variables: variables as RemoveUnusedRequest["variables"] };
 }
 
 /** Checks the outline of a CreateRequest; the store validates the keys and messages. */

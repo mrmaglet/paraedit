@@ -2,13 +2,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadProjectFromDirectory, saveProjectToDirectory, type InlangProject } from "@inlang/sdk";
-import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, SaveRequest, Snippet } from "../shared/types.ts";
+import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, RemoveUnusedRequest, SaveRequest, Snippet } from "../shared/types.ts";
 import { isEditablePattern, patternToText, textToPattern, type LooseNode } from "../shared/text.ts";
 import { draftVariables, plainDraft, representative, settleDeclarations, sortVariants } from "../shared/message.ts";
 import { formatWithProjectPrettier } from "./format.ts";
 import { compareKeys } from "../shared/filter.ts";
 import { checkKey, indexKeys } from "../shared/create.ts";
 import { findMessage } from "../shared/json.ts";
+import { checkProject, type CheckReport } from "../shared/check.ts";
 
 type Match =
   | { type: "literal-match"; key: string; value: string }
@@ -112,8 +113,41 @@ export class ProjectStore {
     return out;
   }
 
+  /** Checks the message files as they are on disk now (see shared/check.ts). */
+  check(): Promise<CheckReport> {
+    // In the queue, so the files aren't read halfway through a save.
+    return this.#enqueue(async () => {
+      const root = path.dirname(this.projectPath);
+      const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
+      const settingsFile = path.join(this.projectPath, "settings.json");
+      const settings = readSettings(this.projectPath);
+      const catalog = this.#catalog;
+      const baseLocale = typeof settings?.["baseLocale"] === "string" ? settings["baseLocale"] : (catalog?.baseLocale ?? "");
+      const locales = settings ? settingsLocales(settings) : (catalog?.locales ?? []);
+      const files = (settings ? pathPatterns(settings) : []).flatMap((pattern) =>
+        locales.map((locale) => {
+          const file = resolvePattern(root, pattern, locale);
+          return { file: relative(file), locale, pattern, content: readOrNull(file) };
+        }),
+      );
+      const report = checkProject({
+        baseLocale,
+        locales,
+        files,
+        settings: { file: relative(settingsFile), content: readOrNull(settingsFile) },
+        loadErrors: catalog?.errors ?? [],
+      });
+      return { ...report, projectPath: this.projectPath, checkedAt: new Date().toISOString(), revision: catalog?.revision ?? 0 };
+    });
+  }
+
   save(request: SaveRequest): Promise<{ entry: Entry; revision: number }> {
     return this.#enqueue(() => this.#onLatest(() => this.#save(request)));
+  }
+
+  /** Takes away declarations no language uses (see #removeUnused). */
+  removeUnused(request: RemoveUnusedRequest): Promise<{ removed: number; revision: number }> {
+    return this.#enqueue(() => this.#onLatest(() => this.#removeUnused(request)));
   }
 
   /** Creates keys: all of them, or (on any problem) none. */
@@ -279,6 +313,40 @@ export class ProjectStore {
     const entry = this.#catalog.entries.find((e) => e.key === request.key);
     if (!entry) throw new Error(`Key disappeared after save: ${request.key}`);
     return { entry, revision: this.#catalog.revision };
+  }
+
+  /**
+   * Takes the named declarations away from their keys. Only those no language
+   * uses, as a save would settle them: a name still in use, or already gone
+   * (the check was older than the files), is left alone and not counted.
+   */
+  async #removeUnused(request: RemoveUnusedRequest): Promise<{ removed: number; revision: number }> {
+    const before = this.#readFiles(this.#messageFiles());
+    const touched = new Set<number>();
+    let removed = 0;
+    for (const [key, targets] of Map.groupBy(request.variables, (v) => v.key)) {
+      const current = this.catalog.entries.find((e) => e.key === key);
+      const owner = this.#owners.get(key);
+      if (!current || !owner) continue;
+      const needed = new Set(settleDeclarations(current.declarations, Object.values(current.cells).map(cellDraft)).map((d) => d.name));
+      const names = new Set(targets.map((t) => t.name).filter((name) => !needed.has(name) && current.declarations.some((d) => d.name === name)));
+      if (names.size === 0) continue;
+      const declarations = current.declarations.filter((d) => !names.has(d.name));
+      // Every source that holds a language of the key writes its declarations.
+      for (const index of new Set([owner.key, ...owner.locales.values()])) {
+        const source = this.#sources[index];
+        if (!source) continue;
+        await source.project.db.updateTable("inlang_bundle").set({ declarations: declarations as never }).where("id", "=", key).execute();
+        touched.add(index);
+      }
+      removed += names.size;
+    }
+    if (touched.size === 0) return { removed, revision: this.catalog.revision };
+    for (const index of touched) await this.#writeSource(this.#sources[index]!);
+    await this.#formatChanged(before);
+    this.#catalog = await this.#buildCatalog();
+    this.#takeSnapshot();
+    return { removed, revision: this.catalog.revision };
   }
 
   async #create(request: CreateRequest): Promise<{ entries: Entry[]; revision: number }> {

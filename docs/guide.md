@@ -94,6 +94,22 @@ Changes made by git, your code editor or another tool are read in by themselves,
 
 Before every save, paraglide-editor checks the files and reads in changes it hasn't seen yet, so it doesn't overwrite other texts. If a file can't be read, for example because of a merge conflict, nothing is saved until it is fixed.
 
+### Syntax check
+
+**Check** in the header opens a report of what is wrong in the files on disk, not only what the editor has loaded. The arrow beside it opens the report in a new tab, so you can keep it next to the editor: it runs again by itself whenever the files change, and a key you click opens in the editor's tab. Each problem has its file, line and column, and the line as it is written, with the spot marked.
+
+It looks for what a hand edit or a merge can break, and what the editor can't show because it can't read it:
+
+- **Errors**: files that aren't valid JSON (a trailing comma, a comment, single quotes, a missing comma…), a broken `settings.json`, values that aren't messages (numbers, `null`, `{}`), declarations, cases and placeholders the plugin can't read: an unclosed `{`, `{two words}`, `{}`, i18next's `{{name}}` and ICU's `{count, plural, …}`. The message-format plugin reads most of these without complaint, but they don't mean what they look like.
+- **Warnings**: keys written twice, markup that isn't opened and closed in pairs, cases that use a selector the message doesn't list, inputs and derived variables that are declared but no longer used, and garbled characters from a wrong encoding.
+- **Notes**: a list of texts where a message was expected, which the plugin splits into `key.0`, `key.1`…
+
+A variable is unused only when no language uses it: the plugin joins a key's declarations from every file and writes them back to each. Such a variable can be removed from the check itself: **Remove input count** on its row, or **Remove all** above the list when there are several. Paraglide-editor removes it the way a save would, from every language's file, and leaves alone any that a language has started using since.
+
+Missing and empty texts, variables that differ from the base language and Paraglide's warnings (no fallback, plural forms, unknown formatters) are not repeated here: the editor shows them on each message, and the **Missing** and **Warnings** filters gather them.
+
+Filter by severity, language or text at the top.
+
 ## Message syntax
 
 Cells show and take Paraglide's message syntax, just as it appears in the JSON files, highlighted as you type:

@@ -193,6 +193,31 @@ describe("changes by others while editing", () => {
   }, 60_000);
 });
 
+describe("removing unused variables", () => {
+  const withStale = () => {
+    const sv = json("sv");
+    sv.demo.cart_count[0].declarations.push("input countor");
+    fs.writeFileSync(file("sv"), `${JSON.stringify(sv, null, 2)}\n`);
+  };
+
+  test("a declaration no language uses goes from the files, and the check no longer finds it", async () => {
+    withStale();
+    expect((await store.check()).issues.filter((i) => i.code === "unused_input").map((i) => i.params?.["name"])).toEqual(["countor"]);
+    const result = await store.removeUnused({ variables: [{ key: "demo.cart_count", name: "countor" }] });
+    expect(result.removed).toBe(1);
+    expect(json("sv").demo.cart_count[0].declarations).toEqual(["input count", "local countExact = count", "local countPlural = count: plural"]);
+    expect(json("en").demo.cart_count[0].declarations).not.toContain("input countor");
+    expect((await store.check()).issues).toEqual([]);
+  });
+
+  test("a variable still in use is left alone", async () => {
+    const before = [read("en"), read("sv")];
+    const result = await store.removeUnused({ variables: [{ key: "demo.cart_count", name: "count" }, { key: "demo.cart_count", name: "gone" }] });
+    expect(result.removed).toBe(0);
+    expect([read("en"), read("sv")]).toEqual(before);
+  });
+});
+
 describe("snippets", () => {
   test("show the message as written in each file, and follow a save", async () => {
     const snippets = store.snippets("exempel.shop.cart_count");

@@ -30,7 +30,8 @@ import { Pager } from "./components/Pager.tsx";
 import { SettingSwitch } from "./components/SettingSwitch.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
-import { Folder, KeyPanelView, PanelLeft, Plus, Refresh, TableView } from "./components/icons.tsx";
+import { ExternalLink, Folder, KeyPanelView, ListChecks, PanelLeft, Plus, Refresh, TableView } from "./components/icons.tsx";
+import { CHECK_PATH } from "./CheckPage.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
@@ -462,6 +463,24 @@ export function App() {
         </ToggleButtonGroup>
 
         <div className="ml-auto flex items-center gap-1.5" aria-label={m["header.visible_locales"]()}>
+          {/* Links, so the check can be opened in this tab or (as with any link) in a new one. */}
+          <div className="flex items-center">
+            <a href={CHECK_PATH} className="button button--ghost button--sm" title={m["check.open_hint"]()}>
+              <ListChecks className="size-3.5" />
+              <span className="btn-label">{m["check.open"]()}</span>
+            </a>
+            {/* rel=opener keeps the tabs related, so the check can open keys in this one. */}
+            <a
+              href={CHECK_PATH}
+              target="_blank"
+              rel="opener"
+              className="button button--ghost button--sm button--icon-only"
+              aria-label={m["check.open_new_tab"]()}
+              title={m["check.open_new_tab"]()}
+            >
+              <ExternalLink className="size-3.5" />
+            </a>
+          </div>
           <Button size="sm" variant="ghost" onPress={() => setFilesOpen(true)} className="mr-1">
             <Folder className="size-3.5" />
             <span className="btn-label">{m["header.files"]()}</span>
