@@ -88,6 +88,16 @@ export type RemoveUnusedRequest = { variables: { key: string; name: string }[] }
 
 export type RemoveUnusedResponse = { removed: number; revision: number } | ErrorResponse;
 
+/** Renames keys, all or none. A folder is renamed by listing every key below it. */
+export type RenameRequest = { renames: { from: string; to: string }[] };
+
+/** Takes keys away from every language, all or none. */
+export type RemoveKeysRequest = { keys: string[] };
+
+export type RenameResponse = { renamed: number; revision: number } | ErrorResponse;
+
+export type RemoveKeysResponse = { removed: number; revision: number } | ErrorResponse;
+
 export type CreateResponse = { entries: Entry[]; revision: number } | ErrorResponse;
 
 /** Error codes the UI translates; `error` is an English fallback message. */

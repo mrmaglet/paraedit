@@ -5,6 +5,7 @@ import { lastSegment, warningLocales, type Issues, type Sort } from "../../share
 import { FilterField, type GridRow } from "./Grid.tsx";
 import { ArrowUpDown, Check, ChevronDown, ChevronUp, Warning } from "./icons.tsx";
 import { m } from "../i18n.ts";
+import { AddAtKeyMenu, AddInButton, CopyKeyButton, useKeyMenu } from "./KeyActions.tsx";
 
 const ROW_HEIGHT = 28;
 
@@ -32,8 +33,11 @@ export function KeyList(props: {
   /** The filter on the keys: the same as the table's key column filter. */
   filter: string;
   onFilter: (value: string) => void;
+  /** Starts a new key below a path: a folder, or a key that gets a level of its own. */
+  onAdd: (path: string) => void;
 } & SortProps) {
-  const { rows, current, position, onOpen, onStep, filter, onFilter } = props;
+  const { rows, current, position, onOpen, onStep, filter, onFilter, onAdd } = props;
+  const keyMenu = useKeyMenu();
   const scrollRef = useRef<HTMLDivElement>(null);
   // Without group rows the list shows whole key paths, like the table.
   const flat = !rows.some((r) => r.type === "group");
@@ -126,18 +130,26 @@ export function KeyList(props: {
             if (row.type === "group") {
               const path = row.path || m["grid.root_level"]();
               return (
-                <li key={item.key} className="absolute inset-x-0 top-0 flex items-end px-4 pb-1" style={style}>
+                <li
+                  key={item.key}
+                  className="group absolute inset-x-0 top-0 flex items-end gap-0.5 pr-2 pb-1 pl-4"
+                  style={style}
+                  onContextMenu={keyMenu({ kind: "folder", path: row.path })}
+                >
                   {/* Cut off at the start: the end of the path tells folders apart. */}
-                  <span className="truncate font-mono text-xs text-muted [direction:rtl]" title={path}>
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted [direction:rtl]" title={path}>
                     <bdi dir="ltr">{path}</bdi>
                   </span>
+                  {row.path && <CopyKeyButton path={row.path} className="invisible size-5 group-hover:visible hover:bg-default" />}
+                  <AddInButton path={row.path} onAdd={onAdd} className="invisible size-5 group-hover:visible hover:bg-default" />
                 </li>
               );
             }
             const { entry, issues } = row;
             const isCurrent = item.index === currentIndex;
             return (
-              <li key={item.key} className="absolute inset-x-0 top-0 px-1.5" style={style}>
+              <li key={item.key} className="absolute inset-x-0 top-0 px-1.5" style={style} onContextMenu={keyMenu({ kind: "key", path: entry.key })}>
+                <div className={`group flex h-full items-center rounded-md pr-1 ${isCurrent ? "bg-accent-soft text-accent-soft-foreground" : "hover:bg-default"}`}>
                 <button
                   type="button"
                   data-key={entry.key}
@@ -150,15 +162,21 @@ export function KeyList(props: {
                     e.preventDefault();
                     moveFocus(item.index, e.key === "ArrowUp" ? -1 : 1);
                   }}
-                  className={`flex h-full w-full items-center gap-1.5 rounded-md pr-2 text-left font-mono text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
+                  className={`flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pr-1 text-left font-mono text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset ${
                     flat ? "pl-2.5" : "pl-5"
-                  } ${isCurrent ? "bg-accent-soft font-medium text-accent-soft-foreground" : "hover:bg-default"}`}
+                  } ${isCurrent ? "font-medium" : ""}`}
                 >
                   <span className={`min-w-0 flex-1 truncate ${flat ? "[direction:rtl] text-left" : ""}`}>
                     <bdi dir="ltr">{flat ? entry.key : lastSegment(entry.key)}</bdi>
                   </span>
                   <Marks issues={issues} />
                 </button>
+                {/* Out of the flow until pointed at, so the key's name keeps its width. */}
+                <div className="hidden shrink-0 items-center group-hover:flex has-[[aria-expanded=true]]:flex">
+                  <CopyKeyButton path={entry.key} className="size-5 hover:bg-background" />
+                  <AddAtKeyMenu entryKey={entry.key} onAdd={onAdd} className="size-5 hover:bg-background" />
+                </div>
+                </div>
               </li>
             );
           })}

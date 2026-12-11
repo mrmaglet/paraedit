@@ -5,6 +5,7 @@ import { ChevronRight, Folder, PanelLeft, Plus } from "./icons.tsx";
 import { Flag } from "./Flag.tsx";
 import { SettingSwitch } from "./SettingSwitch.tsx";
 import { m } from "../i18n.ts";
+import { useKeyMenu } from "./KeyActions.tsx";
 
 /** Namespace tree from the JSON structure. Selecting a node scopes the table to it, with or without its subfolders. */
 export function Sidebar(props: {
@@ -170,8 +171,9 @@ function Row(props: {
 }) {
   const { label, node, count, depth, selected, expanded, locales, highlight, onSelect, onToggle, onAdd } = props;
   const addLabel = node.path ? m["create.add_in"]({ path: node.path }) : m["create.add_at_root"]();
+  const keyMenu = useKeyMenu();
   return (
-    <li role="treeitem" aria-selected={selected} aria-expanded={expanded}>
+    <li role="treeitem" aria-selected={selected} aria-expanded={expanded} onContextMenu={keyMenu({ kind: "folder", path: node.path })}>
       <div
         className={`group flex items-center gap-1 rounded-md pr-2 ${
           selected ? "bg-accent-soft text-accent-soft-foreground" : "hover:bg-default"

@@ -74,6 +74,7 @@
     "variant_count": "Variants: {count}",
     "variants_read_only": "Messages with variants (plural/select) are edited in the JSON file for now.",
     "drag_column": "Drag to move the column (or Alt+← / Alt+→)",
+    "resize_column": "Drag to resize the column (double click to reset)",
     "sort_by": "Sort by {column}",
     "full_key": "Key path",
     "column_filter_label": "Filter {column} in all rows",
@@ -409,6 +410,30 @@
     "fix_fallback": "Add “otherwise”",
     "fix_gap": "Add {categories}"
   },
+  "manage": {
+    "rename": "Rename",
+    "remove": "Delete",
+    "rename_label": "Rename {path}",
+    "remove_label": "Delete {path}",
+    "rename_key_title": "Rename key",
+    "rename_folder_title": "Rename folder",
+    "rename_key_text": "Renaming moves the texts in every language. The code that uses {path} has to be changed to the new name.",
+    "rename_folder_text": "Every key in the folder moves along. The code that uses them has to be changed to the new names.",
+    "new_name": "New name",
+    "new_name_placeholder": "e.g. shop.checkout",
+    "changes_heading": "Keys that get a new name",
+    "changes_empty": "Type a new name to see the changes here.",
+    "changes_resize": "Drag to change the list's height (double-click to reset)",
+    "rename_submit": "Rename",
+    "cancel": "Cancel",
+    "remove_title": "Delete {path}?",
+    "remove_key_text": "The key and its texts in every language are deleted from the message files.",
+    "remove_with_below": "It also holds other keys: they are deleted too.",
+    "remove_folder_text": "Every key in the folder is deleted, with its texts in every language.",
+    "remove_count": "Keys to delete: {count}",
+    "and_more": "…and {count} more",
+    "remove_submit": "Delete"
+  },
   "create": {
     "title": "New key",
     "mode_label": "How many",
@@ -570,5 +595,13 @@
     "invalid_escape": "a backslash that starts no valid escape. Write {example} for a backslash.",
     "invalid_number": "an invalid number.",
     "extra_content": "there is more after the end of the file's object."
+  },
+  "menu": {
+    "copy": "Copy key",
+    "copy_path": "Copy path",
+    "add_beside": "Add next to it",
+    "add_below": "Add below it, as a new level",
+    "add_in": "Add a key here",
+    "manage": "Manage"
   }
 }

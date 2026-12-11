@@ -32,12 +32,14 @@ import { Pager } from "./components/Pager.tsx";
 import { SettingSwitch } from "./components/SettingSwitch.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
+import { RemoveDialog, RenameDialog } from "./components/ManageKeysDialogs.tsx";
+import { KeyMenuProvider } from "./components/KeyActions.tsx";
 import { Folder, KeyPanelView, ListChecks, PanelLeft, Plus, Refresh, TableView } from "./components/icons.tsx";
 import { CHECK_PATH } from "./CheckPage.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
 export function App() {
-  const { catalog, error, connection, lastExternalReload, reload, save, create } = useCatalog();
+  const { catalog, error, connection, lastExternalReload, reload, save, create, rename, removeKeys } = useCatalog();
   const [view, setView] = useViewState();
   const searchRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -326,6 +328,35 @@ export function App() {
     if (at !== -1 && target !== page) setView({ page: target });
   }, [reveal, units, view.size, page, setView]);
 
+  // Renaming and deleting: the key or folder the dialog is about.
+  const [renaming, setRenaming] = useState<string>();
+  const [removing, setRemoving] = useState<string>();
+  const allKeys = useMemo(() => catalog?.entries.map((e) => e.key) ?? [], [catalog?.entries]);
+  /** A path after `from` became `to`: itself, or something below it. */
+  const moved = (at: string, from: string, to: string) => (at === from || at.startsWith(`${from}.`) ? to + at.slice(from.length) : at);
+  const onRenameKeys = async (renames: { from: string; to: string }[], to: string) => {
+    const from = renaming ?? "";
+    await rename({ renames });
+    setPinned((current) => new Set([...current, ...renames.map((r) => r.to)]));
+    setRenaming(undefined);
+    // What was open or shown follows its new name.
+    const key = view.key && renames.find((r) => r.from === view.key)?.to;
+    const scope = moved(view.scope, from, to);
+    if (key) openRecord(key, { scope });
+    else if (scope !== view.scope) setView({ scope });
+  };
+  const onRemoveKeys = async (keys: string[]) => {
+    const path = removing ?? "";
+    await removeKeys({ keys });
+    setRemoving(undefined);
+    const gone = new Set(keys);
+    // The table or panel carries on without them; a folder shown that no longer exists gives way to its parent.
+    const patch: Partial<ViewState> = {};
+    if (view.key && gone.has(view.key)) patch.key = "";
+    if (view.scope === path || view.scope.startsWith(`${path}.`)) patch.scope = parentOf(path);
+    if (Object.keys(patch).length) setView(patch);
+  };
+
   const sidebarRef = useRef<HTMLElement>(null);
   const showSidebarRef = useRef<HTMLButtonElement>(null);
   const hideSidebarRef = useRef<HTMLButtonElement>(null);
@@ -429,6 +460,8 @@ export function App() {
   );
 
   return (
+    // One context menu for keys and folders, wherever they are listed.
+    <KeyMenuProvider onAdd={addIn} onRename={setRenaming} onRemove={setRemoving}>
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b border-separator px-4 py-2.5">
         <div className="mr-2 flex items-baseline gap-2">
@@ -721,6 +754,7 @@ export function App() {
                     onStep={stepRecord}
                     filter={view.columns["key"] ?? ""}
                     onFilter={(value) => setColumnFilter("key", value)}
+                    onAdd={addIn}
                     grouped={view.grouped}
                     sort={sort}
                     // Key order is what the table has without a sort.
@@ -754,6 +788,7 @@ export function App() {
                     onStep={stepRecord}
                     onScope={openFolder}
                     onShowLocale={(locale) => setView({ hidden: view.hidden.filter((l) => l !== locale) })}
+                    onRename={() => setRenaming(record.entry.key)}
                   />
                 ) : (
                   listed.length === 0 && emptyState
@@ -904,8 +939,11 @@ export function App() {
           openRecord(key);
         }}
       />
+      <RenameDialog path={renaming} keys={allKeys} onClose={() => setRenaming(undefined)} onRename={onRenameKeys} />
+      <RemoveDialog path={removing} keys={allKeys} onClose={() => setRemoving(undefined)} onRemove={onRemoveKeys} />
       <FilesDialog isOpen={filesOpen} onOpenChange={setFilesOpen} />
     </div>
+    </KeyMenuProvider>
   );
 }
 

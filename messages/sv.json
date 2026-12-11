@@ -74,6 +74,7 @@
     "variant_count": "Varianter: {count}",
     "variants_read_only": "Meddelanden med varianter (plural/select) redigeras i JSON-filen än så länge.",
     "drag_column": "Dra för att flytta kolumnen (eller Alt+← / Alt+→)",
+    "resize_column": "Dra för att ändra kolumnens bredd (dubbelklicka för att återställa)",
     "sort_by": "Sortera på {column}",
     "full_key": "Nyckelsökväg",
     "column_filter_label": "Filtrera {column} i alla rader",
@@ -409,6 +410,30 @@
     "fix_fallback": "Lägg till ”annars”",
     "fix_gap": "Lägg till {categories}"
   },
+  "manage": {
+    "rename": "Byt namn",
+    "remove": "Ta bort",
+    "rename_label": "Byt namn på {path}",
+    "remove_label": "Ta bort {path}",
+    "rename_key_title": "Byt namn på nyckel",
+    "rename_folder_title": "Byt namn på mapp",
+    "rename_key_text": "Texterna flyttas med i alla språk. Koden som använder {path} måste ändras till det nya namnet.",
+    "rename_folder_text": "Alla nycklar i mappen flyttas med. Koden som använder dem måste ändras till de nya namnen.",
+    "new_name": "Nytt namn",
+    "new_name_placeholder": "t.ex. shop.checkout",
+    "changes_heading": "Nycklar som byter namn",
+    "changes_empty": "Skriv ett nytt namn så visas ändringarna här.",
+    "changes_resize": "Dra för att ändra listans höjd (dubbelklicka för att återställa)",
+    "rename_submit": "Byt namn",
+    "cancel": "Avbryt",
+    "remove_title": "Ta bort {path}?",
+    "remove_key_text": "Nyckeln och dess texter i alla språk tas bort från meddelandefilerna.",
+    "remove_with_below": "Den innehåller också andra nycklar: de tas bort med.",
+    "remove_folder_text": "Alla nycklar i mappen tas bort, med sina texter i alla språk.",
+    "remove_count": "Nycklar som tas bort: {count}",
+    "and_more": "…och {count} till",
+    "remove_submit": "Ta bort"
+  },
   "create": {
     "title": "Ny nyckel",
     "mode_label": "Hur många",
@@ -570,5 +595,13 @@
     "invalid_escape": "ett omvänt snedstreck som inte inleder en giltig escape. Skriv {example} för ett omvänt snedstreck.",
     "invalid_number": "ett ogiltigt tal.",
     "extra_content": "det finns mer efter slutet på filens objekt."
+  },
+  "menu": {
+    "copy": "Kopiera nyckeln",
+    "copy_path": "Kopiera sökvägen",
+    "add_beside": "Lägg till bredvid",
+    "add_below": "Lägg till under, som en ny nivå",
+    "add_in": "Lägg till en nyckel här",
+    "manage": "Hantera"
   }
 }

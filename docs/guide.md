@@ -68,6 +68,15 @@ A key can have a text and also have keys below it, but nested JSON can't express
 - A key below an existing text, such as `checkout.button` when `checkout` is a text, is written next to it as `"checkout.button"`.
 - A text in a folder's place makes the folder's keys get dotted names in the file. They work as before, but the diff is larger, so paraglide-editor warns first.
 
+## Renaming and deleting keys
+
+Open a key and use the pencil (rename) or the trash can (delete) in its header. Folders have the same two icons in their header row in the table, when you hover over it.
+
+- **A key** is renamed or deleted in every language at once. If other keys sit below it (`a` and `a.b`), they are included, and the dialog lists them first.
+- **A folder** is renamed by moving every key below it to the new path, and deleted with every key below it. The dialog lists the keys.
+- Renaming only touches the message files. The code that uses the old key has to be updated by you.
+- It is all or nothing: if one new name is taken or not valid, nothing is changed.
+
 ## Message files
 
 Each language has its own JSON file. Where the files are is set by a *path pattern* in `project.inlang/settings.json` (`plugin.inlang.messageFormat.pathPattern`), in which `{locale}` stands for the language code:

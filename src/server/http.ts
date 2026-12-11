@@ -6,7 +6,7 @@ import { ProjectStore, UserError } from "./project.ts";
 import { watchFiles } from "./watch.ts";
 import { applySetup, parseSetupAction, readSetup } from "./setup.ts";
 import { TextSyntaxError } from "../shared/text.ts";
-import type { CreateRequest, ErrorResponse, RemoveUnusedRequest, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
+import type { CreateRequest, ErrorResponse, RemoveKeysRequest, RemoveUnusedRequest, RenameRequest, SaveMessagesRequest, SaveRequest } from "../shared/types.ts";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -138,6 +138,20 @@ export async function startServer(options: {
       return;
     }
 
+    if (url.pathname === "/api/keys/rename" && req.method === "POST") {
+      const result = await store.rename(parseRename(await readJson(req)));
+      sendJson(res, 200, result);
+      broadcast("saved", { revision: result.revision });
+      return;
+    }
+
+    if (url.pathname === "/api/keys/remove" && req.method === "POST") {
+      const result = await store.removeKeys(parseRemoveKeys(await readJson(req)));
+      sendJson(res, 200, result);
+      broadcast("saved", { revision: result.revision });
+      return;
+    }
+
     if (url.pathname === "/api/setup" && req.method === "GET") {
       sendJson(res, 200, readSetup(store.projectPath));
       return;
@@ -186,6 +200,19 @@ export async function startServer(options: {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+function parseRename(body: unknown): RenameRequest {
+  const renames = typeof body === "object" && body !== null ? (body as Record<string, unknown>)["renames"] : undefined;
+  const isPair = (r: unknown) => typeof r === "object" && r !== null && typeof (r as Record<string, unknown>)["from"] === "string" && typeof (r as Record<string, unknown>)["to"] === "string";
+  if (!Array.isArray(renames) || !renames.every(isPair)) throw new UserError("bad_request", "Expected { renames: [{ from, to }] }.");
+  return { renames: renames.map((r: { from: string; to: string }) => ({ from: r.from, to: r.to })) };
+}
+
+function parseRemoveKeys(body: unknown): RemoveKeysRequest {
+  const keys = typeof body === "object" && body !== null ? (body as Record<string, unknown>)["keys"] : undefined;
+  if (!Array.isArray(keys) || !keys.every((k: unknown) => typeof k === "string")) throw new UserError("bad_request", "Expected { keys: [string] }.");
+  return { keys: keys as string[] };
 }
 
 function parseRemoveUnused(body: unknown): RemoveUnusedRequest {

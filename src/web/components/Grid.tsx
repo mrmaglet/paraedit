@@ -9,8 +9,76 @@ import { m } from "../i18n.ts";
 import { MessageText } from "./MessageText.tsx";
 import { MatchLabel, problemText } from "./Variants.tsx";
 import { cellDraft } from "./MessageField.tsx";
-import { Check, Copy, Lock, Plus, Search, Warning } from "./icons.tsx";
+import { Check, Lock, Search, Warning } from "./icons.tsx";
+import { AddAtKeyMenu, AddInButton, CopyKeyButton, useKeyMenu } from "./KeyActions.tsx";
 import { Flag } from "./Flag.tsx";
+
+const WIDTH_MIN = 120;
+const WIDTH_STEP = 16;
+const WIDTHS_KEY = "paraglide-editor.column-widths";
+
+/** Column widths in px by column ("key" or a locale), kept in this browser's localStorage. Columns without one use the default share. */
+function useColumnWidths(): [Record<string, number>, (column: string, width: number | undefined) => void] {
+  const [widths, setWidths] = useState<Record<string, number>>(() => {
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? "{}");
+      if (typeof parsed !== "object" || parsed === null) return {};
+      return Object.fromEntries(Object.entries(parsed).filter((e): e is [string, number] => typeof e[1] === "number" && e[1] >= WIDTH_MIN));
+    } catch {
+      return {};
+    }
+  });
+  const set = useCallback((column: string, width: number | undefined) => {
+    setWidths((current) => {
+      const next = { ...current };
+      if (width === undefined) delete next[column];
+      else next[column] = Math.max(WIDTH_MIN, Math.round(width));
+      localStorage.setItem(WIDTHS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  return [widths, set];
+}
+
+/** Draggable divider on the right edge of a column header. Double click (or Home) restores the default width. */
+function ColumnResizer(props: { label: string; onResize: (width: number | undefined) => void }) {
+  const { label, onResize } = props;
+  const start = useRef<{ x: number; w: number }>(undefined);
+  const headerWidth = (el: HTMLElement) => el.parentElement?.getBoundingClientRect().width ?? WIDTH_MIN;
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      title={label}
+      tabIndex={0}
+      draggable={false}
+      className="group absolute inset-y-0 -right-1 z-30 w-2 cursor-col-resize touch-none select-none outline-none"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = { x: e.clientX, w: headerWidth(e.currentTarget) };
+      }}
+      onPointerMove={(e) => start.current && onResize(start.current.w + e.clientX - start.current.x)}
+      onPointerUp={() => (start.current = undefined)}
+      onPointerCancel={() => (start.current = undefined)}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={() => onResize(undefined)}
+      onKeyDown={(e) => {
+        const w = headerWidth(e.currentTarget);
+        if (e.key === "ArrowLeft") onResize(w - WIDTH_STEP);
+        else if (e.key === "ArrowRight") onResize(w + WIDTH_STEP);
+        else if (e.key === "Home") onResize(undefined);
+        else return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+    >
+      <span className="absolute inset-y-1 left-1/2 w-px -translate-x-1/2 bg-separator transition-colors group-hover:bg-accent group-focus-visible:bg-accent" />
+    </div>
+  );
+}
 
 export type GridRow =
   | { type: "group"; path: string }
@@ -76,6 +144,8 @@ export function Grid(props: {
   onRevealed: () => void;
 }) {
   const { rows, locales, baseLocale, scope, onScope, onSave, onSaveMessages, sort, onSort, groupSort, onGroupSort, groupFilters, onGroupFilter, groupFilterFields, columnFilters, onColumnFilter, onMoveLocale, onOpen, initialKey, onAdd, revealKey, onRevealed } = props;
+  const keyMenu = useKeyMenu();
+  const [widths, setWidth] = useColumnWidths();
   // Column drag: the locale being dragged, and where it would land.
   const [dragged, setDragged] = useState<string>();
   const [dropAt, setDropAt] = useState<{ locale: string; after: boolean }>();
@@ -247,7 +317,10 @@ export function Grid(props: {
         ? { key: firstEntry.entry.key, locale: locales[0]! }
         : undefined;
 
-  const columns = `minmax(200px, 0.8fr) repeat(${locales.length}, minmax(240px, 1fr))`;
+  const columns = [
+    widths.key ? `${widths.key}px` : "minmax(200px, 0.8fr)",
+    ...locales.map((locale) => (widths[locale] ? `${widths[locale]}px` : "minmax(240px, 1fr)")),
+  ].join(" ");
   const gridStyle: CSSProperties = { gridTemplateColumns: columns };
 
   return (
@@ -256,12 +329,12 @@ export function Grid(props: {
         <div className="sticky top-0 z-20 border-b border-separator bg-background-secondary/95 text-xs font-medium text-muted backdrop-blur">
         <div role="row" className="grid" style={gridStyle}>
           {flat ? (
-            <SortHeader column="key" label={m["grid.full_key"]()} sort={sort ?? { column: "key", dir: "asc" }} onSort={onSort}>
+            <SortHeader column="key" label={m["grid.full_key"]()} sort={sort ?? { column: "key", dir: "asc" }} onSort={onSort} onResize={(w) => setWidth("key", w)}>
               {m["grid.full_key"]()}
             </SortHeader>
           ) : (
             // Grouped, the key column sorts two things: the groups, and the keys inside each group.
-            <div role="columnheader" className="flex min-w-0 items-stretch">
+            <div role="columnheader" className="relative flex min-w-0 items-stretch">
               <SortButton label={m["grid.group_column"]()} dir={groupSort} onPress={onGroupSort} className="pr-1.5">
                 {m["grid.group_column"]()}
               </SortButton>
@@ -276,6 +349,7 @@ export function Grid(props: {
               >
                 {m["grid.key_column"]()}
               </SortButton>
+              <ColumnResizer label={m["grid.resize_column"]()} onResize={(w) => setWidth("key", w)} />
             </div>
           )}
           {locales.map((locale, i) => (
@@ -285,6 +359,7 @@ export function Grid(props: {
               label={locale}
               sort={sort}
               onSort={onSort}
+              onResize={(w) => setWidth(locale, w)}
               draggable={locales.length > 1}
               dragging={dragged === locale}
               dropSide={dragged && dragged !== locale && dropAt?.locale === locale ? (dropAt.after ? "after" : "before") : undefined}
@@ -354,12 +429,13 @@ export function Grid(props: {
                   role="row"
                   className="absolute inset-x-0 top-0"
                   style={style}
+                  onContextMenu={keyMenu({ kind: "folder", path: row.path })}
                 >
                   <GroupHeader
                     path={row.path}
                     scope={scope}
                     onScope={onScope}
-                    onAdd={() => onAdd(row.path)}
+                    onAdd={onAdd}
                     locales={locales}
                     gridStyle={gridStyle}
                     filters={groupFilters[row.path] ?? {}}
@@ -381,6 +457,7 @@ export function Grid(props: {
                 role="row"
                 className={`absolute inset-x-0 top-0 grid border-b border-separator hover:bg-surface-secondary/40 ${fresh === entry.key ? "row-fresh" : ""}`}
                 onAnimationEnd={(e) => e.animationName === "row-fresh" && setFresh(undefined)}
+                onContextMenu={keyMenu({ kind: "key", path: entry.key })}
                 style={{ ...style, ...gridStyle }}
               >
                 <KeyCell entryKey={entry.key} full={flat} source={entry.source} onOpen={() => onOpen(entry.key)} onAdd={onAdd} />
@@ -473,7 +550,7 @@ function GroupHeader(props: {
   path: string;
   scope: string;
   onScope: (scope: string) => void;
-  onAdd: () => void;
+  onAdd: (path: string) => void;
   locales: string[];
   gridStyle: CSSProperties;
   /** By column: "key" or a locale. */
@@ -487,7 +564,6 @@ function GroupHeader(props: {
   const { path, scope, onScope, onAdd, locales, gridStyle, filters, fields, onFilter, onFocusChange, onLeave } = props;
   const segments = path ? path.split(".") : [];
   const name = path || m["grid.root_level"]();
-  const addLabel = path ? m["create.add_in"]({ path }) : m["create.add_at_root"]();
   const filter = (column: string, label: string, wide: boolean) =>
     (fields || filters[column]) && (
     <ColumnFilter
@@ -530,17 +606,11 @@ function GroupHeader(props: {
         </div>
         {/* The key filter follows the group's name directly. */}
         <div className="ml-1 flex">{filter("key", m["grid.key_column"](), false)}</div>
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={onAdd}
-          aria-label={addLabel}
-          title={addLabel}
-          // At the edge, clear of the filter that unfolds. Always has its place, and never sets the row's height: nothing moves when it shows.
-          className="invisible -my-1 ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted group-hover/header:visible hover:bg-default hover:text-accent pointer-coarse:visible"
-        >
-          <Plus className="size-3.5" />
-        </button>
+        {/* At the edge, clear of the filter that unfolds. Always have their place, and never set the row's height: nothing moves when they show. */}
+        <div className="invisible -my-1 ml-auto flex shrink-0 items-center group-hover/header:visible focus-within:visible pointer-coarse:visible">
+          {path && <CopyKeyButton path={path} className="size-6 hover:bg-default" />}
+          <AddInButton path={path} onAdd={onAdd} className="size-6 hover:bg-default" />
+        </div>
       </div>
       {locales.map((locale) => (
         <div key={locale} role="gridcell" className="flex min-w-0 items-center gap-2 px-1.5 py-1">
@@ -687,9 +757,10 @@ function SortHeader(
     dropSide?: "before" | "after";
     /** Alt+← / Alt+→ on the header: the keyboard way to move the column. */
     onMove?: (step: -1 | 1) => void;
+    onResize: (width: number | undefined) => void;
   } & DragHandlers,
 ) {
-  const { column, label, sort, onSort, children, draggable, dragging, dropSide, onMove, onDragStart, onDragOver, onDrop, onDragEnd } = props;
+  const { column, label, sort, onSort, children, draggable, dragging, dropSide, onMove, onResize, onDragStart, onDragOver, onDrop, onDragEnd } = props;
   const dir = sort?.column === column ? sort.dir : undefined;
   return (
     <div
@@ -717,6 +788,7 @@ function SortHeader(
       <SortButton label={label} dir={dir} onPress={() => onSort(column)} className="w-full">
         {children}
       </SortButton>
+      <ColumnResizer label={m["grid.resize_column"]()} onResize={onResize} />
     </div>
   );
 }
@@ -751,8 +823,6 @@ function SortButton(props: { label: string; dir: "asc" | "desc" | undefined; onP
 
 function KeyCell(props: { entryKey: string; full: boolean; source: string | undefined; onOpen: () => void; onAdd: (path: string) => void }) {
   const { entryKey, full, source, onOpen, onAdd } = props;
-  const parent = parentOf(entryKey);
-  const [copied, setCopied] = useState(false);
   return (
     <div role="rowheader" className="group flex min-w-0 items-start gap-1 px-3 py-3">
       <button
@@ -764,49 +834,8 @@ function KeyCell(props: { entryKey: string; full: boolean; source: string | unde
       >
         {full ? entryKey : lastSegment(entryKey)}
       </button>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={m["grid.copy_key"]({ key: entryKey })}
-        title={m["grid.copy_key"]({ key: entryKey })}
-        className="invisible mt-px shrink-0 rounded p-0.5 text-muted group-hover:visible hover:text-foreground"
-        onClick={() => {
-          void navigator.clipboard?.writeText(entryKey).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1200);
-          });
-        }}
-      >
-        {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
-      </button>
-      <Dropdown>
-        <Button
-          size="sm"
-          variant="ghost"
-          isIconOnly
-          excludeFromTabOrder
-          aria-label={m["create.add_menu"]({ key: entryKey })}
-          className="invisible mt-px size-[18px] min-w-0 shrink-0 rounded p-0 text-muted group-hover:visible hover:text-foreground aria-expanded:visible"
-        >
-          <Plus className="size-3.5" />
-        </Button>
-        <Dropdown.Popover placement="bottom start">
-          <Dropdown.Menu aria-label={m["create.add_menu"]({ key: entryKey })} onAction={(id) => onAdd(id === "below" ? entryKey : parent)}>
-            <Dropdown.Item id="beside" textValue={m["create.add_beside"]()}>
-              <div>
-                <Label>{m["create.add_beside"]()}</Label>
-                <p className="font-mono text-xs text-muted">{parent ? `${parent}.…` : "…"}</p>
-              </div>
-            </Dropdown.Item>
-            <Dropdown.Item id="below" textValue={m["create.add_below"]()}>
-              <div>
-                <Label>{m["create.add_below"]()}</Label>
-                <p className="font-mono text-xs text-muted">{`${entryKey}.…`}</p>
-              </div>
-            </Dropdown.Item>
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
+      <CopyKeyButton path={entryKey} className="invisible mt-px p-0.5 group-hover:visible" />
+      <AddAtKeyMenu entryKey={entryKey} onAdd={onAdd} className="invisible mt-px size-[18px] group-hover:visible" />
     </div>
   );
 }

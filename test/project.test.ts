@@ -583,3 +583,78 @@ describe("creating keys", () => {
     }
   }, 60_000);
 });
+
+describe("renaming and removing keys", () => {
+  const keys = () => store.catalog.entries.map((e) => e.key);
+  const untouched = () => expect(["sv", "en"].map(read)).toEqual(["sv", "en"].map(original));
+
+  test("a key is renamed in every language, with its variables and variants", async () => {
+    const before = store.catalog.entries.find((e) => e.key === "exempel.shop.cart_count")!;
+    await store.rename({ renames: [{ from: "exempel.shop.cart_count", to: "exempel.shop.basket" }] });
+    expect(keys()).not.toContain("exempel.shop.cart_count");
+    const after = store.catalog.entries.find((e) => e.key === "exempel.shop.basket")!;
+    expect(after.cells).toEqual(before.cells);
+    expect(after.declarations).toEqual(before.declarations);
+    expect(json("en").exempel.shop.basket).toBeDefined();
+    expect(json("en").exempel.shop.cart_count).toBeUndefined();
+    expect(json("sv").exempel.shop.basket).toBeDefined();
+  }, 60_000);
+
+  test("a folder is renamed by moving every key below it", async () => {
+    const moved = keys().filter((k) => k.startsWith("exempel.admin."));
+    expect(moved.length).toBeGreaterThan(1);
+    const { renamed } = await store.rename({ renames: moved.map((from) => ({ from, to: from.replace("exempel.admin.", "exempel.manage.") })) });
+    expect(renamed).toBe(moved.length);
+    expect(keys().filter((k) => k.startsWith("exempel.admin."))).toEqual([]);
+    expect(json("en").exempel.admin).toBeUndefined();
+    expect(json("en").exempel.manage.users.title).toBe("Users");
+  }, 60_000);
+
+  test("keys can swap names", async () => {
+    const a = store.catalog.entries.find((e) => e.key === "app.title")!.cells["en"]!.text;
+    const b = store.catalog.entries.find((e) => e.key === "flat_key")!.cells["en"]!.text;
+    await store.rename({ renames: [{ from: "app.title", to: "flat_key" }, { from: "flat_key", to: "app.title" }] });
+    expect(json("en").flat_key).toBe(a);
+    expect(json("en").app.title).toBe(b);
+  }, 60_000);
+
+  test("refused renames leave the files alone", async () => {
+    await expect(store.rename({ renames: [{ from: "app.title", to: "flat_key" }] })).rejects.toMatchObject({ code: "duplicate_key" });
+    await expect(store.rename({ renames: [{ from: "app.title", to: "bad key!" }] })).rejects.toMatchObject({ code: "invalid_key" });
+    await expect(store.rename({ renames: [{ from: "nope", to: "x" }] })).rejects.toMatchObject({ code: "unknown_key" });
+    await expect(store.rename({ renames: [{ from: "app.title", to: "x" }, { from: "app.greeting", to: "x" }] })).rejects.toMatchObject({ code: "duplicate_key" });
+    untouched();
+    expect(keys()).toContain("app.title");
+  }, 60_000);
+
+  test("a key is removed from every language, and a folder with all its keys", async () => {
+    await store.removeKeys({ keys: ["flat_key"] });
+    expect(keys()).not.toContain("flat_key");
+    expect(json("en").flat_key).toBeUndefined();
+    const folder = keys().filter((k) => k.startsWith("exempel."));
+    await store.removeKeys({ keys: folder });
+    expect(json("en").exempel).toBeUndefined();
+    expect(json("sv").exempel).toBeUndefined();
+    expect(json("en").app.title).toBe("paraglide-editor demo");
+  }, 60_000);
+
+  test("removing an unknown key changes nothing", async () => {
+    await expect(store.removeKeys({ keys: ["flat_key", "nope"] })).rejects.toMatchObject({ code: "unknown_key" });
+    untouched();
+  }, 60_000);
+
+  test("over http", async () => {
+    const server = await startServer({ store, webDir: undefined, port: 0 });
+    try {
+      const post = (url: string, body: unknown) => fetch(`${server.url}/api/keys/${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      expect(await (await post("rename", { renames: [{ from: "flat_key", to: "flat" }] })).json()).toMatchObject({ renamed: 1 });
+      expect(await (await post("remove", { keys: ["flat"] })).json()).toMatchObject({ removed: 1 });
+      for (const [url, bad] of [["rename", {}], ["rename", { renames: [{ from: 1 }] }], ["remove", {}], ["remove", { keys: [1] }]] as const) {
+        const res = await post(url, bad);
+        expect(res.status).toBe(400);
+      }
+    } finally {
+      await server.close();
+    }
+  }, 60_000);
+});

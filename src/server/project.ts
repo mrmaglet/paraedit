@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { loadProjectFromDirectory, saveProjectToDirectory, type InlangProject } from "@inlang/sdk";
-import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, RemoveUnusedRequest, SaveRequest, Snippet } from "../shared/types.ts";
+import type { Catalog, Cell, CreateRequest, Declaration, Entry, ErrorCode, MessageDraft, RemoveKeysRequest, RemoveUnusedRequest, RenameRequest, SaveRequest, Snippet } from "../shared/types.ts";
 import { isEditablePattern, patternToText, textToPattern, type LooseNode } from "../shared/text.ts";
 import { draftVariables, plainDraft, representative, settleDeclarations, sortVariants } from "../shared/message.ts";
 import { formatWithProjectPrettier } from "./format.ts";
@@ -153,6 +153,16 @@ export class ProjectStore {
   /** Creates keys: all of them, or (on any problem) none. */
   create(request: CreateRequest): Promise<{ entries: Entry[]; revision: number }> {
     return this.#enqueue(() => this.#onLatest(() => this.#create(request)));
+  }
+
+  /** Gives keys new names (a folder is every key below it), all of them or none. */
+  rename(request: RenameRequest): Promise<{ renamed: number; revision: number }> {
+    return this.#enqueue(() => this.#onLatest(() => this.#rename(request)));
+  }
+
+  /** Takes keys away from every language, all of them or none. */
+  removeKeys(request: RemoveKeysRequest): Promise<{ removed: number; revision: number }> {
+    return this.#enqueue(() => this.#onLatest(() => this.#removeKeys(request)));
   }
 
   /** Runs `task` between loads and saves, then reloads if it changed any watched file. */
@@ -398,16 +408,114 @@ export class ProjectStore {
       this.#catalog = await this.#buildCatalog();
       this.#takeSnapshot();
     } catch (error) {
-      // Put the files back and start over from them, so nothing half-made is left in memory either.
-      for (const [file, content] of before) {
-        if (readOrNull(file) === content) continue;
-        if (content === null) fs.rmSync(file, { force: true });
-        else fs.writeFileSync(file, content);
-      }
-      await this.#load();
+      await this.#restore(before);
       throw error;
     }
     return { entries: this.catalog.entries.filter((e) => added.has(e.key)), revision: this.catalog.revision };
+  }
+
+  /** Puts the files back as they were and starts over from them, so nothing half-made is left in memory either. */
+  async #restore(before: Map<string, string | null>): Promise<void> {
+    for (const [file, content] of before) {
+      if (readOrNull(file) === content) continue;
+      if (content === null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, content);
+    }
+    await this.#load();
+  }
+
+  /** The sources that hold something of a key: its bundle, and each language's message. */
+  #sourcesOf(key: string): number[] {
+    const owner = this.#owners.get(key);
+    return owner ? [...new Set([owner.key, ...owner.locales.values()])] : [];
+  }
+
+  async #rename(request: RenameRequest): Promise<{ renamed: number; revision: number }> {
+    const renames = request.renames.filter((r) => r.from !== r.to);
+    const moving = new Set(renames.map((r) => r.from));
+    for (const { from } of renames) {
+      if (!this.#owners.has(from)) throw new UserError("unknown_key", `Unknown key: ${from}`, { key: from });
+    }
+    // The keys that stay put, then the new names one by one: the same rules as when a key is created.
+    const staying = this.catalog.entries.map((e) => e.key).filter((k) => !moving.has(k));
+    const added = new Set<string>();
+    for (const { to } of renames) {
+      const { error } = checkKey(to, indexKeys([...staying, ...added]));
+      if (error?.code === "exists" || added.has(to)) throw new UserError("duplicate_key", `The key already exists: ${to}`, { key: to });
+      if (error) throw new UserError("invalid_key", `Not a valid key: ${to}`, { key: to });
+      added.add(to);
+    }
+    if (renames.length === 0) return { renamed: 0, revision: this.catalog.revision };
+    const all = indexKeys([...staying, ...added]);
+    const shared = [...added].some((key) => {
+      const check = checkKey(key, all);
+      return check.underText || check.overFolder;
+    });
+
+    const before = this.#readFiles(this.#messageFiles());
+    const touched = new Set<number>();
+    try {
+      // Two steps, so a key can take the name another one has just left.
+      const temporary = renames.map((r, i) => ({ ...r, via: `\u0000rename-${i}` }));
+      for (const step of ["via", "to"] as const) {
+        for (const r of temporary) {
+          const [source, target] = step === "via" ? [r.from, r.via] : [r.via, r.to];
+          for (const index of this.#sourcesOf(r.from)) {
+            const { db } = this.#sources[index]!.project;
+            const bundle = await db.selectFrom("inlang_bundle").select(["declarations"]).where("id", "=", source).executeTakeFirst();
+            if (!bundle) continue;
+            await db.insertInto("inlang_bundle").values({ id: target, declarations: bundle.declarations as never }).execute();
+            await db.updateTable("inlang_message").set({ bundle_id: target }).where("bundle_id", "=", source).execute();
+            await db.deleteFrom("inlang_bundle").where("id", "=", source).execute();
+            touched.add(index);
+          }
+        }
+      }
+      for (const index of touched) await this.#writeSource(this.#sources[index]!);
+      await this.#formatChanged(before);
+      const expected = new Map(renames.map((r) => [r.to, Object.keys(this.catalog.entries.find((e) => e.key === r.from)?.cells ?? {}).sort().join()]));
+      this.#catalog = await this.#buildCatalog();
+      this.#takeSnapshot();
+      // Not every version of the plugin can write a text and a folder with the same name; make sure nothing was lost.
+      const lost = this.catalog.entries.filter((e) => expected.has(e.key) && Object.keys(e.cells).sort().join() !== expected.get(e.key)).length;
+      if (shared && (lost > 0 || renames.some((r) => !this.#owners.has(r.to)))) {
+        throw new UserError("create_failed", "The plugin can't store a text and a folder with the same name. Nothing was changed.");
+      }
+    } catch (error) {
+      await this.#restore(before);
+      throw error;
+    }
+    return { renamed: renames.length, revision: this.catalog.revision };
+  }
+
+  async #removeKeys(request: RemoveKeysRequest): Promise<{ removed: number; revision: number }> {
+    const keys = [...new Set(request.keys)];
+    for (const key of keys) {
+      if (!this.#owners.has(key)) throw new UserError("unknown_key", `Unknown key: ${key}`, { key });
+    }
+    if (keys.length === 0) return { removed: 0, revision: this.catalog.revision };
+    const before = this.#readFiles(this.#messageFiles());
+    const touched = new Set<number>();
+    try {
+      for (const key of keys) {
+        for (const index of this.#sourcesOf(key)) {
+          const { db } = this.#sources[index]!.project;
+          const messages = await db.selectFrom("inlang_message").select(["id"]).where("bundle_id", "=", key).execute();
+          for (const { id } of messages) await db.deleteFrom("inlang_variant").where("message_id", "=", id).execute();
+          await db.deleteFrom("inlang_message").where("bundle_id", "=", key).execute();
+          await db.deleteFrom("inlang_bundle").where("id", "=", key).execute();
+          touched.add(index);
+        }
+      }
+      for (const index of touched) await this.#writeSource(this.#sources[index]!);
+      await this.#formatChanged(before);
+      this.#catalog = await this.#buildCatalog();
+      this.#takeSnapshot();
+    } catch (error) {
+      await this.#restore(before);
+      throw error;
+    }
+    return { removed: keys.length, revision: this.catalog.revision };
   }
 
   async #writeSource(source: Source): Promise<void> {

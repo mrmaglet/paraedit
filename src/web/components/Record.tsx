@@ -15,7 +15,7 @@ import { VariationPanel } from "./VariationPanel.tsx";
 import { VaryDialog } from "./VaryDialog.tsx";
 import { Stepper, type Position } from "./KeyList.tsx";
 import { Flag } from "./Flag.tsx";
-import { ArrowLeft, ArrowUpDown, Braces, Check, Copy, Grip } from "./icons.tsx";
+import { ArrowLeft, ArrowUpDown, Braces, Check, Copy, Grip, Pencil } from "./icons.tsx";
 import { describe, getLocale, languageName, m } from "../i18n.ts";
 
 /**
@@ -56,8 +56,10 @@ export function Record(props: {
   onStep: (step: -1 | 1) => void;
   onScope: (scope: string) => void;
   onShowLocale: (locale: string) => void;
+  /** Opens the dialog to rename the key. */
+  onRename: () => void;
 }) {
-  const { entry, revision, besidePanel, autoFocus, issues, locales, order, onOrder, sort, onSort, baseFirst, onBaseFirst, hiddenLocales, allLocales, baseLocale, position, onSaveMessages, onClose, onStep, onScope, onShowLocale } = props;
+  const { entry, revision, besidePanel, autoFocus, issues, locales, order, onOrder, sort, onSort, baseFirst, onBaseFirst, hiddenLocales, allLocales, baseLocale, position, onSaveMessages, onClose, onStep, onScope, onShowLocale, onRename } = props;
   const formRef = useRef<HTMLDivElement>(null);
   const base = entry.cells[baseLocale];
   const segments = entry.key.split(".");
@@ -192,6 +194,9 @@ export function Record(props: {
         )}
         <KeyPath segments={segments} onScope={onScope} />
         <CopyKey entryKey={entry.key} />
+        <Button size="sm" variant="ghost" isIconOnly className="size-7 min-w-0" aria-label={m["manage.rename_label"]({ path: entry.key })} onPress={onRename}>
+          <Pencil className="size-3.5" />
+        </Button>
         {entry.source && <span className="font-mono text-xs text-muted">{entry.source}</span>}
         <div className="ml-auto flex items-center gap-3">
           <ToggleButton size="sm" className="h-7 gap-1.5 text-xs" isSelected={showJson} onChange={setShowJson} aria-label={m["record.json_hint"]()}>

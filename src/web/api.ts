@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Catalog, CreateRequest, CreateResponse, Entry, ErrorResponse, SaveRequest, SaveResponse, Setup, SetupAction, Snippet } from "../shared/types.ts";
+import type { Catalog, CreateRequest, CreateResponse, Entry, ErrorResponse, RemoveKeysRequest, RemoveKeysResponse, RenameRequest, RenameResponse, SaveRequest, SaveResponse, Setup, SetupAction, Snippet } from "../shared/types.ts";
 import { compareKeys } from "../shared/filter.ts";
 import { ApiError, type Problem } from "./i18n.ts";
 
@@ -16,6 +16,10 @@ export type CatalogState = {
   save: (request: SaveRequest) => Promise<Entry>;
   /** Creates keys, all or none. */
   create: (request: CreateRequest) => Promise<Entry[]>;
+  /** Gives keys new names, all or none. */
+  rename: (request: RenameRequest) => Promise<void>;
+  /** Deletes keys from every language, all or none. */
+  removeKeys: (request: RemoveKeysRequest) => Promise<void>;
 };
 
 async function fetchCatalog(): Promise<Catalog> {
@@ -123,7 +127,21 @@ export function useCatalog(): CatalogState {
     return body.entries;
   }, []);
 
-  return { catalog, error, connection, lastExternalReload, reload, save, create };
+  /** Posts a change of the key set and reads the catalog it led to. */
+  const changeKeys = useCallback(
+    async (url: string, request: RenameRequest | RemoveKeysRequest) => {
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) });
+      const body = (await res.json()) as RenameResponse | RemoveKeysResponse;
+      if ("error" in body) throw new ApiError(body.code, body.error, body.params);
+      revision.current = Math.max(revision.current, body.revision);
+      await refresh();
+    },
+    [refresh],
+  );
+  const rename = useCallback((request: RenameRequest) => changeKeys("/api/keys/rename", request), [changeKeys]);
+  const removeKeys = useCallback((request: RemoveKeysRequest) => changeKeys("/api/keys/remove", request), [changeKeys]);
+
+  return { catalog, error, connection, lastExternalReload, reload, save, create, rename, removeKeys };
 }
 
 /**

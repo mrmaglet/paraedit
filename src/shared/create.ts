@@ -98,6 +98,16 @@ export function checkKey(key: string, index: KeyIndex): KeyCheck {
   return { error, levels, underText, overFolder: index.folders.get(key) ?? 0 };
 }
 
+/** A path and everything below it: the key itself (if it is one) and the keys "path.…". */
+export function keysUnder(path: string, keys: Iterable<string>): string[] {
+  return [...keys].filter((k) => k === path || k.startsWith(`${path}.`));
+}
+
+/** What renaming a key or a folder does to the keys: each key under `from` with `from` replaced by `to`. */
+export function renamePlan(from: string, to: string, keys: Iterable<string>): { from: string; to: string }[] {
+  return keysUnder(from, keys).map((key) => ({ from: key, to: to + key.slice(from.length) }));
+}
+
 /** Folders to continue a half-typed key with: those on the same level first, then any whose path contains it. */
 export function suggestFolders(input: string, index: KeyIndex, limit = 8): string[] {
   const typed = input.toLowerCase();
