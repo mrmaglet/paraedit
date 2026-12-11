@@ -97,6 +97,7 @@ npm run translations -- --project apps/web/project.inlang
 | **Search** | Keys and texts together, or precisely: `shop.cart`, `sv:konto`, `de:!` (missing in German). |
 | **Folder tree** | Follows the nesting in your JSON and counts the gaps and warnings in each folder. |
 | **Warnings** | Catches variables that differ from the base language, missing plural forms and unknown formatters. |
+| **Syntax check** | **Check** in the header reads the files on disk and lists broken JSON, parse errors in placeholders and declarations, and unused variables, with line and column. Missing texts and warnings stay in the editor. It is a page of its own (`/check`), so you can keep it in a tab beside the editor. |
 | **Plurals and variants** | Vary a text by count, rank, value or exact number. Each language gets the plural forms it needs. |
 | **Formatting** | Show a variable as a price, measure, percentage, date or relative time without learning the syntax. |
 | **Live preview** | Change a test value and see the resulting text in every language. |

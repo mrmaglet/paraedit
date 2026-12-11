@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import http from "node:http";
 // src/shared/text.ts
 /** Variable names: what Paraglide turns into an input property. */
-var NAME$1 = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+var NAME$2 = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 /** Formatter names, e.g. number, datetime, icu:pound. */
 var FUNCTION = /^[\p{L}_][\p{L}\p{N}_:.-]*$/u;
 /** Option names, e.g. minimumFractionDigits, u:locale. */
@@ -105,7 +105,7 @@ function parseOptions(rest) {
 			const bare = token.endsWith("/") && rest.slice(i + token.length).trim() === "" ? token.slice(0, -1) : token;
 			if (token.startsWith("$")) {
 				const ref = bare.slice(1);
-				if (!NAME$1.test(ref)) return void 0;
+				if (!NAME$2.test(ref)) return void 0;
 				value = {
 					type: "variable-reference",
 					name: ref
@@ -156,7 +156,7 @@ function parsePlaceholder(body) {
 	const annotated = /^\$?([^\s:|{}=$]+)\s*:\s*([^\s=|{}$]+)([\s\S]*)$/u.exec(inner);
 	if (annotated) {
 		const [, name, fn, rest] = annotated;
-		if (!NAME$1.test(name)) throw new TextSyntaxError("invalid_variable", raw);
+		if (!NAME$2.test(name)) throw new TextSyntaxError("invalid_variable", raw);
 		if (!FUNCTION.test(fn)) throw new TextSyntaxError("invalid_expression", raw);
 		if (rest && !/^\s/.test(rest)) throw new TextSyntaxError("invalid_expression", raw);
 		const parsed = parseOptions(rest);
@@ -175,7 +175,7 @@ function parsePlaceholder(body) {
 		};
 	}
 	const name = inner.startsWith("$") ? inner.slice(1) : inner;
-	if (!NAME$1.test(name)) throw new TextSyntaxError("invalid_variable", raw);
+	if (!NAME$2.test(name)) throw new TextSyntaxError("invalid_variable", raw);
 	return {
 		type: "expression",
 		arg: {
@@ -697,6 +697,716 @@ function findMessage(json, key) {
 		line: before.split("\n").length
 	};
 }
+var Stop = class extends Error {
+	error;
+	constructor(error) {
+		super(error.reason);
+		this.error = error;
+	}
+};
+/** Parses JSON as JSON.parse does (RFC 8259), but says where and why it fails, and keeps each value's place. */
+function parseJson(text) {
+	let at = 0;
+	const fail = (reason, where = at) => {
+		throw new Stop({
+			reason,
+			at: where,
+			...where < text.length ? { found: [...text.slice(where, where + 2)][0] } : {}
+		});
+	};
+	const space = () => {
+		while (at < text.length) {
+			const c = text[at];
+			if (c === " " || c === "	" || c === "\n" || c === "\r") at++;
+			else if (c === "/" && (text[at + 1] === "/" || text[at + 1] === "*")) fail("comment");
+			else break;
+		}
+	};
+	/** What a stray character most likely is. */
+	const unexpected = () => {
+		if (at >= text.length) fail("unexpected_end");
+		const c = text[at];
+		if (c === "'") fail("single_quotes");
+		if (c === "/" && (text[at + 1] === "/" || text[at + 1] === "*")) fail("comment");
+		return fail("unexpected_character");
+	};
+	const string = () => {
+		const start = at++;
+		let value = "";
+		while (true) {
+			if (at >= text.length) fail("unterminated_string", start);
+			const c = text[at];
+			if (c === "\"") {
+				at++;
+				return value;
+			}
+			if (c === "\n" || c === "\r") fail("unterminated_string", start);
+			if (c < " ") fail("control_character");
+			if (c === "\\") {
+				const e = text[at + 1];
+				const simple = {
+					"\"": "\"",
+					"\\": "\\",
+					"/": "/",
+					b: "\b",
+					f: "\f",
+					n: "\n",
+					r: "\r",
+					t: "	"
+				};
+				if (e !== void 0 && simple[e] !== void 0) {
+					value += simple[e];
+					at += 2;
+				} else if (e === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(at + 2, at + 6))) {
+					value += String.fromCharCode(parseInt(text.slice(at + 2, at + 6), 16));
+					at += 6;
+				} else fail("invalid_escape");
+				continue;
+			}
+			value += c;
+			at++;
+		}
+	};
+	const value = () => {
+		space();
+		const start = at;
+		const c = text[at];
+		if (c === "{") {
+			at++;
+			const properties = [];
+			let lastComma = at;
+			space();
+			if (text[at] === "}") {
+				at++;
+				return {
+					type: "object",
+					start,
+					end: at,
+					properties
+				};
+			}
+			while (true) {
+				space();
+				if (text[at] === "}") fail("trailing_comma", lastComma);
+				if (text[at] !== "\"") {
+					if (text[at] === "'") fail("single_quotes");
+					if (/[\p{L}_$]/u.test(text[at] ?? "")) fail("unquoted_key");
+					unexpected();
+				}
+				const keyAt = at;
+				const key = string();
+				space();
+				if (text[at] !== ":") {
+					if (at >= text.length) fail("unexpected_end");
+					fail("missing_colon");
+				}
+				at++;
+				properties.push({
+					key,
+					keyAt,
+					value: value()
+				});
+				space();
+				if (text[at] === ",") {
+					lastComma = at++;
+					continue;
+				}
+				if (text[at] === "}") {
+					at++;
+					return {
+						type: "object",
+						start,
+						end: at,
+						properties
+					};
+				}
+				if (at >= text.length) fail("unexpected_end");
+				if (text[at] === "\"") fail("missing_comma");
+				unexpected();
+			}
+		}
+		if (c === "[") {
+			at++;
+			const items = [];
+			let lastComma = at;
+			space();
+			if (text[at] === "]") {
+				at++;
+				return {
+					type: "array",
+					start,
+					end: at,
+					items
+				};
+			}
+			while (true) {
+				space();
+				if (text[at] === "]") fail("trailing_comma", lastComma);
+				items.push(value());
+				space();
+				if (text[at] === ",") {
+					lastComma = at++;
+					continue;
+				}
+				if (text[at] === "]") {
+					at++;
+					return {
+						type: "array",
+						start,
+						end: at,
+						items
+					};
+				}
+				if (at >= text.length) fail("unexpected_end");
+				if (/["{[\d-]|t|f|n/.test(text[at])) fail("missing_comma");
+				unexpected();
+			}
+		}
+		if (c === "\"") return {
+			type: "string",
+			start,
+			value: string(),
+			end: at
+		};
+		const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(at, at + 400));
+		if (c === "-" || c !== void 0 && c >= "0" && c <= "9") {
+			if (!number) fail("invalid_number");
+			const after = text[at + number[0].length];
+			if (after !== void 0 && /[\d.eE]/.test(after)) fail("invalid_number");
+			at += number[0].length;
+			return {
+				type: "number",
+				start,
+				end: at,
+				value: Number(number[0])
+			};
+		}
+		for (const [word, node] of [
+			["true", {
+				type: "boolean",
+				value: true
+			}],
+			["false", {
+				type: "boolean",
+				value: false
+			}],
+			["null", {
+				type: "null",
+				value: null
+			}]
+		]) if (text.startsWith(word, at)) {
+			at += word.length;
+			return {
+				...node,
+				start,
+				end: at
+			};
+		}
+		return unexpected();
+	};
+	try {
+		if (text.startsWith("﻿")) fail("bom", 0);
+		if (text.trim() === "") fail("empty", 0);
+		const root = value();
+		space();
+		if (at < text.length) fail("extra_content");
+		return {
+			ok: true,
+			value: root
+		};
+	} catch (e) {
+		if (e instanceof Stop) return {
+			ok: false,
+			error: e.error
+		};
+		throw e;
+	}
+}
+/** Line and column (1-based, counted in characters) of an offset. */
+function positionOf(text, offset) {
+	let line = 1;
+	let lineStart = 0;
+	for (let i = text.indexOf("\n"); i !== -1 && i < offset; i = text.indexOf("\n", i + 1)) {
+		line++;
+		lineStart = i + 1;
+	}
+	return {
+		offset,
+		line,
+		column: [...text.slice(lineStart, offset)].length + 1
+	};
+}
+// src/shared/check.ts
+var SEVERITY_OF = {
+	json_syntax: "error",
+	not_object: "error",
+	settings_syntax: "error",
+	settings_base_locale: "error",
+	load_error: "error",
+	duplicate_key: "warning",
+	invalid_value: "error",
+	array_value: "info",
+	extra_items: "warning",
+	no_variants: "error",
+	invalid_declaration: "error",
+	invalid_match: "warning",
+	match_not_selector: "warning",
+	unclosed: "error",
+	unopened: "error",
+	invalid_variable: "error",
+	invalid_expression: "error",
+	invalid_markup: "error",
+	empty_placeholder: "error",
+	double_braces: "error",
+	icu_syntax: "error",
+	unbalanced_markup: "warning",
+	encoding: "warning",
+	unused_input: "warning",
+	unused_local: "warning"
+};
+var NAME$1 = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+function checkProject(input) {
+	const issues = [];
+	const files = [];
+	for (const error of input.loadErrors ?? []) issues.push(issue("load_error", {
+		file: "",
+		params: { detail: error }
+	}));
+	if (input.settings) {
+		const { file, content } = input.settings;
+		if (content !== null) {
+			const parsed = parseJson(content);
+			if (!parsed.ok) issues.push({
+				...issue("settings_syntax", {
+					file,
+					params: { reason: parsed.error.reason }
+				}),
+				...where(content, parsed.error.at),
+				...found(parsed.error.found)
+			});
+			else if (!input.locales.includes(input.baseLocale)) issues.push(issue("settings_base_locale", {
+				file,
+				params: { locale: input.baseLocale }
+			}));
+		}
+	}
+	const read = [];
+	for (const file of input.files) {
+		const result = file.content === null ? void 0 : readFile(file, file.content, issues);
+		files.push({
+			file: file.file,
+			locale: file.locale,
+			pattern: file.pattern,
+			exists: file.content !== null,
+			valid: result !== void 0,
+			keys: result?.size ?? 0
+		});
+		if (result) read.push({
+			file,
+			content: file.content,
+			messages: result
+		});
+	}
+	if (files.every((f) => !f.exists || f.valid)) checkUnused(read, input.baseLocale, issues);
+	return {
+		baseLocale: input.baseLocale,
+		locales: input.locales,
+		files,
+		issues: sortIssues(issues)
+	};
+}
+function issue(code, rest) {
+	return {
+		severity: SEVERITY_OF[code],
+		code,
+		...rest
+	};
+}
+/** Line, column and the line itself at an offset. */
+function where(content, offset) {
+	const { line, column } = positionOf(content, offset);
+	const text = content.split(/\r?\n/)[line - 1] ?? "";
+	return {
+		line,
+		column,
+		source: text.length > 300 ? `${text.slice(0, 300)}…` : text
+	};
+}
+function found(character) {
+	return character === void 0 ? {} : { excerpt: JSON.stringify(character) };
+}
+/** The messages of a file by key; undefined if it can't be read as messages. */
+function readFile(file, content, issues) {
+	const base = {
+		file: file.file,
+		locale: file.locale
+	};
+	const parsed = parseJson(content);
+	if (!parsed.ok) {
+		const reason = parsed.error.reason;
+		issues.push({
+			...issue("json_syntax", {
+				...base,
+				params: { reason }
+			}),
+			...where(content, parsed.error.at),
+			...found(parsed.error.found)
+		});
+		return;
+	}
+	if (parsed.value.type !== "object") {
+		issues.push({
+			...issue("not_object", base),
+			...where(content, parsed.value.start)
+		});
+		return;
+	}
+	const messages = /* @__PURE__ */ new Map();
+	const at = (offset) => where(content, offset);
+	const report = (code, offset, rest = {}) => issues.push({
+		...issue(code, {
+			...base,
+			...rest
+		}),
+		...at(offset)
+	});
+	/** Names written twice in one object: JSON.parse keeps the last. */
+	const duplicates = (node, path) => {
+		const seen = /* @__PURE__ */ new Set();
+		for (const p of node.properties) {
+			if (seen.has(p.key)) report("duplicate_key", p.keyAt, {
+				key: path ? `${path}.${p.key}` : p.key,
+				params: { name: p.key }
+			});
+			seen.add(p.key);
+		}
+	};
+	duplicates(parsed.value, "");
+	const add = (key, keyAt, message) => {
+		if (messages.has(key)) report("duplicate_key", keyAt, {
+			key,
+			params: { name: key }
+		});
+		messages.set(key, {
+			key,
+			at: keyAt,
+			...message
+		});
+	};
+	const visit = (key, keyAt, node) => {
+		if (node.type === "string") add(key, keyAt, {
+			selectors: [],
+			variants: [{
+				match: {},
+				text: node.value,
+				node
+			}],
+			declarations: [],
+			complex: false
+		});
+		else if (node.type === "object" && node.properties.length > 0) {
+			duplicates(node, key);
+			for (const p of lastOfEach(node.properties)) visit(`${key}.${p.key}`, p.keyAt, p.value);
+		} else if (node.type === "array" && node.items.length > 0 && isComplex(node.items[0])) {
+			const message = readComplex(key, keyAt, node, report);
+			if (message) add(key, keyAt, message);
+		} else if (node.type === "array" && node.items.length > 0) {
+			report("array_value", keyAt, { key });
+			node.items.forEach((item, i) => {
+				if (item.type !== "null") visit(`${key}.${i}`, item.start, item);
+			});
+		} else report("invalid_value", node.start, {
+			key,
+			params: { type: describeValue(node) }
+		});
+	};
+	for (const p of lastOfEach(parsed.value.properties)) {
+		if (p.key === "$schema") continue;
+		visit(p.key, p.keyAt, p.value);
+	}
+	for (const message of messages.values()) checkMessage(message, content, base, issues);
+	return messages;
+}
+/** The properties JSON.parse keeps: the last of each name. */
+function lastOfEach(properties) {
+	return properties.filter((p, i) => !properties.slice(i + 1).some((later) => later.key === p.key));
+}
+function describeValue(node) {
+	if (node.type === "object") return "{}";
+	if (node.type === "array") return "[]";
+	return node.type === "null" ? "null" : String(node.value);
+}
+/** An array whose first item is an object with declarations, selectors or match, as the plugin decides. */
+function isComplex(node) {
+	if (node.type !== "object") return false;
+	const prop = (name) => node.properties.find((p) => p.key === name)?.value;
+	const match = prop("match");
+	const declarations = prop("declarations");
+	const selectors = prop("selectors");
+	if (!match && !declarations && !selectors) return false;
+	return (!match || match.type === "object") && (!declarations || declarations.type === "array") && (!selectors || selectors.type === "array");
+}
+function readComplex(key, keyAt, node, report) {
+	const first = node.items[0];
+	if (node.items.length > 1) report("extra_items", node.items[1].start, {
+		key,
+		params: { count: String(node.items.length - 1) }
+	});
+	const prop = (name) => first.properties.find((p) => p.key === name)?.value;
+	const declarations = [];
+	let unreadable = false;
+	const declarationsNode = prop("declarations");
+	if (declarationsNode?.type === "array") for (const item of declarationsNode.items) {
+		const parsed = item.type === "string" ? parseDeclaration(item.value) : void 0;
+		if (!parsed) {
+			report("invalid_declaration", item.start, {
+				key,
+				excerpt: item.type === "string" ? item.value : describeValue(item)
+			});
+			unreadable = true;
+			continue;
+		}
+		if (!declarations.some((d) => d.name === parsed.name)) declarations.push(parsed);
+	}
+	const selectors = [];
+	const selectorsNode = prop("selectors");
+	if (selectorsNode?.type === "array") for (const item of selectorsNode.items) if (item.type === "string" && NAME$1.test(item.value)) selectors.push(item.value);
+	else report("invalid_declaration", item.start, {
+		key,
+		excerpt: item.type === "string" ? item.value : describeValue(item)
+	});
+	const variants = [];
+	const matchNode = prop("match");
+	const entries = [];
+	const flatten = (name, at, value) => {
+		if (value.type === "object" && value.properties.length > 0) value.properties.forEach((p) => flatten(`${name}.${p.key}`, p.keyAt, p.value));
+		else entries.push({
+			name,
+			at,
+			value
+		});
+	};
+	if (matchNode?.type === "object") matchNode.properties.forEach((p) => flatten(p.key, p.keyAt, p.value));
+	if (entries.length === 0) {
+		report("no_variants", first.start, { key });
+		return;
+	}
+	const listed = selectorsNode?.type === "array";
+	for (const entry of entries) {
+		if (entry.value.type !== "string") {
+			report("invalid_value", entry.value.start, {
+				key,
+				variant: entry.name,
+				params: { type: describeValue(entry.value) }
+			});
+			continue;
+		}
+		const match = {};
+		let broken = false;
+		for (const part of entry.name.split(",")) {
+			const [name, value, ...rest] = part.split("=").map((s) => s.trim());
+			if (!name || !value || rest.length) {
+				report("invalid_match", entry.at, {
+					key,
+					variant: entry.name,
+					excerpt: part.trim()
+				});
+				broken = true;
+				continue;
+			}
+			if (listed && !selectors.includes(name)) {
+				report("match_not_selector", entry.at, {
+					key,
+					variant: entry.name,
+					params: { name }
+				});
+				if (value === "*") continue;
+			}
+			if (!selectors.includes(name)) selectors.push(name);
+			match[name] = value;
+		}
+		if (!broken) variants.push({
+			match,
+			text: entry.value.value,
+			node: entry.value
+		});
+	}
+	if (variants.length === 0) return void 0;
+	return {
+		selectors,
+		variants,
+		declarations,
+		complex: true,
+		unreadable
+	};
+}
+/** A declaration as the plugin reads it: "input count", "local countPlural = count: plural type=ordinal". */
+function parseDeclaration(value) {
+	if (value.startsWith("input")) {
+		const name = value.slice(6).trim();
+		return /^input\s/.test(value) && NAME$1.test(name) ? {
+			type: "input-variable",
+			name
+		} : void 0;
+	}
+	const match = /^local\s+([^\s=:]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s=:"]+))\s*(?::\s*([^\s=:]+)(.*))?$/.exec(value);
+	if (!match) return void 0;
+	const [, name, literal, ref, fn, rest] = match;
+	if (!name || !NAME$1.test(name) || ref !== void 0 && !NAME$1.test(ref)) return void 0;
+	const options = [...(rest ?? "").matchAll(/(\w+)\s*=\s*(\S+)/g)].map(([, n, v]) => ({
+		name: n,
+		value: v.startsWith("$") && v.length > 1 ? {
+			type: "variable-reference",
+			name: v.slice(1)
+		} : {
+			type: "literal",
+			value: v
+		}
+	}));
+	if ((rest ?? "").trim() && options.length === 0) return void 0;
+	return {
+		type: "local-variable",
+		name,
+		value: {
+			type: "expression",
+			arg: literal !== void 0 ? {
+				type: "literal",
+				value: literal.replace(/\\(.)/g, "$1")
+			} : {
+				type: "variable-reference",
+				name: ref
+			},
+			...fn ? { annotation: {
+				type: "function-reference",
+				name: fn.trim(),
+				options
+			} } : {}
+		}
+	};
+}
+var ICU = /\{\s*[\p{L}_][\p{L}\p{N}_]*\s*,\s*(?:plural|select|selectordinal|number|date|time)\b/u;
+var DOUBLE = /\{\{\s*[^{}]*\}\}/;
+var MOJIBAKE = /�|Ã[\u0080-¿]|â€[\u0080-¿‘-„™]/;
+function checkMessage(message, content, base, issues) {
+	const { key } = message;
+	const variantName = (v) => message.complex ? Object.entries(v.match).map(([s, value]) => `${s}=${value}`).join(", ") : void 0;
+	for (const v of message.variants) {
+		const variant = variantName(v);
+		/** An issue at a place in the text, mapped to its place in the file. */
+		const push = (code, index, rest = {}) => issues.push({
+			...issue(code, {
+				...base,
+				key,
+				...variant ? { variant } : {},
+				...rest
+			}),
+			...where(content, fileOffset(content, v.node, index))
+		});
+		const text = v.text;
+		if (text.trim() === "") continue;
+		const icu = ICU.exec(text);
+		const double = DOUBLE.exec(text);
+		if (icu) push("icu_syntax", icu.index, { excerpt: text.slice(icu.index, icu.index + 40) });
+		else if (double) push("double_braces", double.index, {
+			excerpt: double[0],
+			params: { name: double[0].replace(/[{}\s]/g, "") }
+		});
+		else {
+			const stack = [];
+			for (const t of tokenize(text)) if (t.kind === "error") {
+				if (/^\{\s*\}$/.test(t.raw)) push("empty_placeholder", t.start, { excerpt: t.raw });
+				else push(t.code, t.start, { excerpt: t.raw.length > 60 ? `${t.raw.slice(0, 60)}…` : t.raw });
+			} else if (t.kind === "markup") {
+				const node = t.node;
+				if (node.type === "markup-start") stack.push({
+					name: node.name,
+					start: t.start
+				});
+				else if (node.type === "markup-end") {
+					if (stack.at(-1)?.name === node.name) stack.pop();
+					else push("unbalanced_markup", t.start, {
+						excerpt: t.raw,
+						params: { name: node.name }
+					});
+				}
+			}
+			for (const open of stack) push("unbalanced_markup", open.start, {
+				excerpt: `{#${open.name}}`,
+				params: { name: open.name }
+			});
+		}
+		const mojibake = MOJIBAKE.exec(text);
+		if (mojibake) push("encoding", mojibake.index, { excerpt: text.slice(Math.max(0, mojibake.index - 10), mojibake.index + 12) });
+	}
+}
+/**
+* Declarations no language of the key uses. The plugin joins them from every
+* file, so one is unused only when every language's message leaves it out; it
+* is reported once, in the base language's file if that declares it.
+*/
+function checkUnused(read, baseLocale, issues) {
+	const byKey = /* @__PURE__ */ new Map();
+	for (const r of read) for (const message of r.messages.values()) {
+		const list = byKey.get(message.key) ?? [];
+		list.push({
+			read: r,
+			message
+		});
+		byKey.set(message.key, list);
+	}
+	for (const [key, found] of byKey) {
+		if (found.some(({ message }) => message.unreadable)) continue;
+		const declarations = [];
+		for (const { message } of found) for (const d of message.declarations) if (!declarations.some((e) => e.name === d.name)) declarations.push(d);
+		const used = usedNames(found.map(({ message }) => message), declarations);
+		for (const d of declarations) {
+			if (used.has(d.name)) continue;
+			const declaring = found.filter(({ message }) => message.declarations.some((e) => e.name === d.name));
+			const at = declaring.find(({ read: r }) => r.file.locale === baseLocale) ?? declaring[0];
+			const { file, content } = at.read;
+			issues.push({
+				...issue(d.type === "input-variable" ? "unused_input" : "unused_local", {
+					file: file.file,
+					locale: file.locale,
+					key,
+					params: { name: d.name }
+				}),
+				...where(content, at.message.at)
+			});
+		}
+	}
+}
+/** Every variable the messages reach: from their selectors and texts, through derived variables. */
+function usedNames(messages, declarations) {
+	const used = /* @__PURE__ */ new Set();
+	const visit = (name) => {
+		if (used.has(name)) return;
+		used.add(name);
+		const local = declarations.find((d) => d.name === name && d.type === "local-variable");
+		if (local?.type !== "local-variable") return;
+		if (local.value.arg.type === "variable-reference") visit(local.value.arg.name);
+		for (const o of local.value.annotation?.options ?? []) if (o.value.type === "variable-reference") visit(o.value.name);
+	};
+	for (const message of messages) {
+		message.selectors.forEach(visit);
+		for (const v of message.variants) for (const t of tokenize(v.text)) if (t.kind === "expression" || t.kind === "markup") patternVariables([t.node]).forEach(visit);
+	}
+	return used;
+}
+/** Where a character of a string's value is in the file, counting the escapes it is written with. */
+function fileOffset(content, node, index) {
+	let raw = node.start + 1;
+	for (let decoded = 0; decoded < index && raw < node.end - 1; decoded++) raw += content[raw] !== "\\" ? 1 : content[raw + 1] === "u" ? 6 : 2;
+	return raw;
+}
+var RANK = {
+	error: 0,
+	warning: 1,
+	info: 2
+};
+function sortIssues(issues) {
+	return issues.sort((a, b) => a.file.localeCompare(b.file) || (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER) || (a.column ?? 0) - (b.column ?? 0) || RANK[a.severity] - RANK[b.severity] || (a.key ?? "").localeCompare(b.key ?? ""));
+}
 // src/server/project.ts
 /** A request the user can fix; `code` and `params` let the UI translate it. */
 var UserError = class extends Error {
@@ -771,8 +1481,47 @@ var ProjectStore = class {
 		}
 		return out;
 	}
+	/** Checks the message files as they are on disk now (see shared/check.ts). */
+	check() {
+		return this.#enqueue(async () => {
+			const root = path.dirname(this.projectPath);
+			const relative = (file) => path.relative(root, file).split(path.sep).join("/");
+			const settingsFile = path.join(this.projectPath, "settings.json");
+			const settings = readSettings(this.projectPath);
+			const catalog = this.#catalog;
+			const baseLocale = typeof settings?.["baseLocale"] === "string" ? settings["baseLocale"] : catalog?.baseLocale ?? "";
+			const locales = settings ? settingsLocales(settings) : catalog?.locales ?? [];
+			return {
+				...checkProject({
+					baseLocale,
+					locales,
+					files: (settings ? pathPatterns(settings) : []).flatMap((pattern) => locales.map((locale) => {
+						const file = resolvePattern(root, pattern, locale);
+						return {
+							file: relative(file),
+							locale,
+							pattern,
+							content: readOrNull(file)
+						};
+					})),
+					settings: {
+						file: relative(settingsFile),
+						content: readOrNull(settingsFile)
+					},
+					loadErrors: catalog?.errors ?? []
+				}),
+				projectPath: this.projectPath,
+				checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+				revision: catalog?.revision ?? 0
+			};
+		});
+	}
 	save(request) {
 		return this.#enqueue(() => this.#onLatest(() => this.#save(request)));
+	}
+	/** Takes away declarations no language uses (see #removeUnused). */
+	removeUnused(request) {
+		return this.#enqueue(() => this.#onLatest(() => this.#removeUnused(request)));
 	}
 	/** Creates keys: all of them, or (on any problem) none. */
 	create(request) {
@@ -940,6 +1689,44 @@ var ProjectStore = class {
 		return {
 			entry,
 			revision: this.#catalog.revision
+		};
+	}
+	/**
+	* Takes the named declarations away from their keys. Only those no language
+	* uses, as a save would settle them: a name still in use, or already gone
+	* (the check was older than the files), is left alone and not counted.
+	*/
+	async #removeUnused(request) {
+		const before = this.#readFiles(this.#messageFiles());
+		const touched = /* @__PURE__ */ new Set();
+		let removed = 0;
+		for (const [key, targets] of Map.groupBy(request.variables, (v) => v.key)) {
+			const current = this.catalog.entries.find((e) => e.key === key);
+			const owner = this.#owners.get(key);
+			if (!current || !owner) continue;
+			const needed = new Set(settleDeclarations(current.declarations, Object.values(current.cells).map(cellDraft)).map((d) => d.name));
+			const names = new Set(targets.map((t) => t.name).filter((name) => !needed.has(name) && current.declarations.some((d) => d.name === name)));
+			if (names.size === 0) continue;
+			const declarations = current.declarations.filter((d) => !names.has(d.name));
+			for (const index of /* @__PURE__ */ new Set([owner.key, ...owner.locales.values()])) {
+				const source = this.#sources[index];
+				if (!source) continue;
+				await source.project.db.updateTable("inlang_bundle").set({ declarations }).where("id", "=", key).execute();
+				touched.add(index);
+			}
+			removed += names.size;
+		}
+		if (touched.size === 0) return {
+			removed,
+			revision: this.catalog.revision
+		};
+		for (const index of touched) await this.#writeSource(this.#sources[index]);
+		await this.#formatChanged(before);
+		this.#catalog = await this.#buildCatalog();
+		this.#takeSnapshot();
+		return {
+			removed,
+			revision: this.catalog.revision
 		};
 	}
 	async #create(request) {
@@ -1663,6 +2450,16 @@ async function startServer(options) {
 			sendJson(res, 200, { revision: store.catalog.revision });
 			return;
 		}
+		if (url.pathname === "/api/check" && req.method === "GET") {
+			sendJson(res, 200, await store.check());
+			return;
+		}
+		if (url.pathname === "/api/check/unused" && req.method === "POST") {
+			const result = await store.removeUnused(parseRemoveUnused(await readJson(req)));
+			sendJson(res, 200, result);
+			if (result.removed > 0) broadcast("saved", { revision: result.revision });
+			return;
+		}
 		if (url.pathname === "/api/snippets" && req.method === "GET") {
 			sendJson(res, 200, store.snippets(url.searchParams.get("key") ?? ""));
 			return;
@@ -1749,6 +2546,11 @@ async function startServer(options) {
 			await new Promise((resolve) => server.close(() => resolve()));
 		}
 	};
+}
+function parseRemoveUnused(body) {
+	const variables = typeof body === "object" && body !== null ? body["variables"] : void 0;
+	if (!Array.isArray(variables) || !variables.every((v) => typeof v === "object" && v !== null && typeof v["key"] === "string" && typeof v["name"] === "string")) throw new UserError("bad_request", "Expected { variables: [{ key, name }] }.");
+	return { variables };
 }
 /** Checks the outline of a CreateRequest; the store validates the keys and messages. */
 function parseCreate(body) {
