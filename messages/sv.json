@@ -23,6 +23,7 @@
     "hide_all_hint": "Dölj alla språk utom basspråket"
   },
   "tree": {
+    "resize": "Ändra navigationens bredd",
     "label": "Nyckelträd",
     "heading": "Struktur",
     "hide_panel": "Dölj navigeringspanelen",
@@ -198,6 +199,7 @@
     "next": "Nästa nyckel",
     "not_in_list": "Den öppna nyckeln finns inte i listan (på grund av sökning, filter eller mapp).",
     "list_label": "Nycklar",
+    "resize": "Ändra nyckellistans bredd",
     "list_sort_label": "Sortera nycklar",
     "list_sort_asc": "A–Ö",
     "list_sort_desc": "Ö–A",
@@ -222,6 +224,7 @@
     "sort_desc": "Namn Ö–A",
     "sort_base_first": "Basspråket alltid överst",
     "json_hint": "Visa JSON-koden i filerna",
+    "json_label": "Preview JSON",
     "json_absent": "Finns inte i {file} än."
   },
   "editor": {
@@ -497,7 +500,6 @@
     "title": "Syntaxkontroll",
     "open": "Kontrollera",
     "open_hint": "Kontrollera meddelandefilerna efter JSON- och syntaxfel, oanvända variabler och andra avvikelser",
-    "open_new_tab": "Öppna kontrollen i en ny flik",
     "back": "Till editorn",
     "rerun": "Kontrollera igen",
     "checked_at": "Kontrollerad {time}",

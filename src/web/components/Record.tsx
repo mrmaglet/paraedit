@@ -69,6 +69,8 @@ export function Record(props: {
   /** The base language can't be moved while it is kept first. */
   const pinned = (locale: string) => baseFirst && locale === baseLocale;
   const reorder = (next: string[]) => {
+    // Dropped where it was: no change, so the sort stays as it is.
+    if (next.length === fields.length && next.every((l, i) => l === fields[i])) return;
     // Hidden languages keep their place in the saved order.
     onOrder([...next, ...order.filter((l) => !next.includes(l))]);
     const focused = document.activeElement as HTMLElement | null;
@@ -194,14 +196,14 @@ export function Record(props: {
         <div className="ml-auto flex items-center gap-3">
           <ToggleButton size="sm" className="h-7 gap-1.5 text-xs" isSelected={showJson} onChange={setShowJson} aria-label={m["record.json_hint"]()}>
             <Braces className="size-3.5" />
-            <span className="btn-label">JSON</span>
+            <span className="btn-label">{m["record.json_label"]()}</span>
           </ToggleButton>
           <SortMenu sort={sort} onSort={onSort} baseFirst={baseFirst} onBaseFirst={onBaseFirst} />
           {!besidePanel && <Stepper position={position} onStep={onStep} />}
         </div>
       </div>
 
-      <div ref={formRef} className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
+      <div ref={formRef} className="mx-auto flex max-w-4xl flex-col gap-5 px-4 py-6">
         {!besidePanel && !position && <p className="rounded-md bg-surface-secondary px-3 py-2 text-xs text-muted">{m["record.not_in_list"]()}</p>}
         {snippetsError && <p className="text-xs text-danger">{describe(snippetsError)}</p>}
         <VariationPanel entry={entry} baseLocale={baseLocale} variables={variables} testValues={testValues} onChange={changeEverywhere} onVary={() => setVaryOpen(true)} />

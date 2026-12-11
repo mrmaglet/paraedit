@@ -552,7 +552,7 @@ function GroupHeader(props: {
 }
 
 /** A field of the filter row under the column headers: always open, compact. */
-function FilterField(props: {
+export function FilterField(props: {
   column: string;
   value: string;
   label: string;

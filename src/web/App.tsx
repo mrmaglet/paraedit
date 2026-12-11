@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { Breadcrumbs, Button, Kbd, SearchField, Spinner, ToggleButton, ToggleButtonGroup, Tooltip } from "@heroui/react";
 import {
@@ -20,6 +21,7 @@ import type { CreateRequest, Declaration, Entry, MessageDraft } from "../shared/
 import { useCatalog } from "./api.ts";
 import { moveLocale, orderLocales, useStoredFlag, useViewState, withColumnFilter, withGroupFilter, type Filter, type ViewState } from "./state.ts";
 import { Grid, type GridRow } from "./components/Grid.tsx";
+import { PanelResizer, KEY_WIDTH_DEFAULT, SIDEBAR_WIDTH_DEFAULT } from "./components/PanelResizer.tsx";
 import { KeyList } from "./components/KeyList.tsx";
 import { Record, RecordHints } from "./components/Record.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
@@ -30,7 +32,7 @@ import { Pager } from "./components/Pager.tsx";
 import { SettingSwitch } from "./components/SettingSwitch.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { NewKeyDialog } from "./components/NewKeyDialog.tsx";
-import { ExternalLink, Folder, KeyPanelView, ListChecks, PanelLeft, Plus, Refresh, TableView } from "./components/icons.tsx";
+import { Folder, KeyPanelView, ListChecks, PanelLeft, Plus, Refresh, TableView } from "./components/icons.tsx";
 import { CHECK_PATH } from "./CheckPage.tsx";
 import { describe, getLocale, languageName, m } from "./i18n.ts";
 
@@ -51,6 +53,19 @@ export function App() {
   // key on a page of its own). Nothing but the buttons for it changes this.
   const [keyPanel, setKeyPanel] = useStoredFlag("keyPanel", false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [keyWidth, setKeyWidthState] = useState(() => Number(localStorage.getItem("keyPanelWidth")) || KEY_WIDTH_DEFAULT);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [sidebarWidth, setSidebarWidthState] = useState(() => Number(localStorage.getItem("sidebarWidth")) || SIDEBAR_WIDTH_DEFAULT);
+  const [resizingSidebar, setResizingSidebar] = useState(false);
+  const setSidebarWidth = (w: number) => {
+    setSidebarWidthState(w);
+    localStorage.setItem("sidebarWidth", String(w));
+  };
+  const setKeyWidth = (w: number) => {
+    setKeyWidthState(w);
+    localStorage.setItem("keyPanelWidth", String(w));
+  };
   const [reloading, setReloading] = useState(false);
 
   // Keys edited in this view stay visible even if they no longer match the
@@ -463,24 +478,10 @@ export function App() {
         </ToggleButtonGroup>
 
         <div className="ml-auto flex items-center gap-1.5" aria-label={m["header.visible_locales"]()}>
-          {/* Links, so the check can be opened in this tab or (as with any link) in a new one. */}
-          <div className="flex items-center">
-            <a href={CHECK_PATH} className="button button--ghost button--sm" title={m["check.open_hint"]()}>
-              <ListChecks className="size-3.5" />
-              <span className="btn-label">{m["check.open"]()}</span>
-            </a>
-            {/* rel=opener keeps the tabs related, so the check can open keys in this one. */}
-            <a
-              href={CHECK_PATH}
-              target="_blank"
-              rel="opener"
-              className="button button--ghost button--sm button--icon-only"
-              aria-label={m["check.open_new_tab"]()}
-              title={m["check.open_new_tab"]()}
-            >
-              <ExternalLink className="size-3.5" />
-            </a>
-          </div>
+          <a href={CHECK_PATH} className="button button--ghost button--sm" title={m["check.open_hint"]()}>
+            <ListChecks className="size-3.5" />
+            <span className="btn-label">{m["check.open"]()}</span>
+          </a>
           <Button size="sm" variant="ghost" onPress={() => setFilesOpen(true)} className="mr-1">
             <Folder className="size-3.5" />
             <span className="btn-label">{m["header.files"]()}</span>
@@ -558,16 +559,17 @@ export function App() {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div ref={bodyRef} className="flex min-h-0 flex-1">
         {/* Stays mounted when hidden, so its open folders and filter are kept. The content has a fixed
             width and is aligned right: it slides out to the left instead of being squeezed. */}
         <aside
           id="sidebar"
           ref={sidebarRef}
           inert={!sidebarOpen}
-          className={`hidden shrink-0 justify-end overflow-clip transition-[width] duration-200 ease-out motion-reduce:transition-none md:flex ${sidebarOpen ? "w-64" : "w-0"}`}
+          className={`hidden shrink-0 justify-end overflow-clip md:flex ${resizingSidebar ? "" : "transition-[width] duration-200 ease-out motion-reduce:transition-none"}`}
+          style={{ width: sidebarOpen ? sidebarWidth : 0 }}
         >
-          <div className="w-64 shrink-0 border-r border-separator bg-background-secondary">
+          <div style={{ width: sidebarWidth }} className="shrink-0 border-r border-separator bg-background-secondary">
             <Sidebar
               tree={tree}
               scope={view.scope}
@@ -581,6 +583,18 @@ export function App() {
             />
           </div>
         </aside>
+        {sidebarOpen && (
+          <PanelResizer
+            width={sidebarWidth}
+            onChange={setSidebarWidth}
+            container={bodyRef}
+            defaultWidth={SIDEBAR_WIDTH_DEFAULT}
+            maxShare={0.4}
+            show="md:block"
+            label={m["tree.resize"]()}
+            onDragging={setResizingSidebar}
+          />
+        )}
 
         <main className="flex min-w-0 flex-1 flex-col">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-separator px-4 py-2">
@@ -696,7 +710,7 @@ export function App() {
 
           {keyPanel || record ? (
             <div className="@container flex min-h-0 flex-1 flex-col">
-              <div className="flex min-h-0 flex-1 flex-col @3xl:flex-row">
+              <div ref={splitRef} className="flex min-h-0 flex-1 flex-col @3xl:flex-row" style={{ "--key-w": `${keyWidth}px` } as CSSProperties}>
                 {keyPanel && (
                   <KeyList
                     ref={panelRef}
@@ -705,6 +719,8 @@ export function App() {
                     position={record?.position}
                     onOpen={openRecord}
                     onStep={stepRecord}
+                    filter={view.columns["key"] ?? ""}
+                    onFilter={(value) => setColumnFilter("key", value)}
                     grouped={view.grouped}
                     sort={sort}
                     // Key order is what the table has without a sort.
@@ -713,6 +729,7 @@ export function App() {
                     onGroupSort={(groupSort) => setView({ groupSort })}
                   />
                 )}
+                {keyPanel && record && <PanelResizer width={keyWidth} onChange={setKeyWidth} container={splitRef} defaultWidth={KEY_WIDTH_DEFAULT} maxShare={0.6} show="@3xl:block" label={m["record.resize"]()} />}
                 {record ? (
                   <Record
                     entry={record.entry}

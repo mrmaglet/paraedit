@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Button, Dropdown, Header, Label } from "@heroui/react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { lastSegment, warningLocales, type Issues, type Sort } from "../../shared/filter.ts";
-import type { GridRow } from "./Grid.tsx";
+import { FilterField, type GridRow } from "./Grid.tsx";
 import { ArrowUpDown, Check, ChevronDown, ChevronUp, Warning } from "./icons.tsx";
 import { m } from "../i18n.ts";
 
@@ -29,8 +29,11 @@ export function KeyList(props: {
   onOpen: (key: string) => void;
   /** Opens the previous (-1) or next (1) key. */
   onStep: (step: -1 | 1) => void;
+  /** The filter on the keys: the same as the table's key column filter. */
+  filter: string;
+  onFilter: (value: string) => void;
 } & SortProps) {
-  const { rows, current, position, onOpen, onStep } = props;
+  const { rows, current, position, onOpen, onStep, filter, onFilter } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   // Without group rows the list shows whole key paths, like the table.
   const flat = !rows.some((r) => r.type === "group");
@@ -92,11 +95,27 @@ export function KeyList(props: {
     <nav
       ref={props.ref}
       aria-label={m["record.list_label"]()}
-      className="flex shrink-0 flex-col border-b border-separator @3xl:w-64 @3xl:border-r @3xl:border-b-0"
+      className="flex shrink-0 flex-col border-b border-separator @3xl:w-[var(--key-w,16rem)] @3xl:border-r @3xl:border-b-0"
     >
       <div className="flex items-center gap-1 py-2 pr-2 pl-4 @3xl:border-b @3xl:border-separator">
         <SortMenu grouped={props.grouped} sort={props.sort} onSort={props.onSort} groupSort={props.groupSort} onGroupSort={props.onGroupSort} />
         <Stepper position={position} onStep={onStep} />
+      </div>
+      <div className="hidden px-3 pt-2 pb-1 @3xl:block">
+        <FilterField
+          column="key"
+          value={filter}
+          label={m["grid.column_filter_label"]({ column: flat ? m["grid.full_key"]() : m["grid.key_column"]() })}
+          onChange={onFilter}
+          onLeave={(to) => {
+            if (to === "back") return (document.activeElement as HTMLElement | null)?.blur();
+            // Enter or ↓ goes on to the keys: the one in the tab order.
+            const row = rows[tabIndexAt];
+            if (row?.type !== "entry") return;
+            virtualizer.scrollToIndex(tabIndexAt, { align: "auto" });
+            requestAnimationFrame(() => scrollRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(row.entry.key)}"]`)?.focus({ preventScroll: true }));
+          }}
+        />
       </div>
       {current !== undefined && !position && <p className="px-4 py-2 text-xs text-muted">{m["record.not_in_list"]()}</p>}
       <div ref={scrollRef} className="hidden min-h-0 flex-1 overflow-y-auto py-1 @3xl:block">

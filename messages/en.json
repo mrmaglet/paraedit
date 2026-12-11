@@ -23,6 +23,7 @@
     "hide_all_hint": "Hide all languages except the base language"
   },
   "tree": {
+    "resize": "Resize the navigation",
     "label": "Key tree",
     "heading": "Structure",
     "hide_panel": "Hide the navigation panel",
@@ -198,6 +199,7 @@
     "next": "Next key",
     "not_in_list": "The open key is not in the list (because of the search, filter or folder).",
     "list_label": "Keys",
+    "resize": "Resize the key list",
     "list_sort_label": "Sort keys",
     "list_sort_asc": "A–Z",
     "list_sort_desc": "Z–A",
@@ -222,6 +224,7 @@
     "sort_desc": "Name Z–A",
     "sort_base_first": "Base language always first",
     "json_hint": "Show the JSON in the files",
+    "json_label": "Preview JSON",
     "json_absent": "Not in {file} yet."
   },
   "editor": {
@@ -497,7 +500,6 @@
     "title": "Syntax check",
     "open": "Check",
     "open_hint": "Check the message files for JSON and syntax errors, unused variables and other anomalies",
-    "open_new_tab": "Open the check in a new tab",
     "back": "To the editor",
     "rerun": "Check again",
     "checked_at": "Checked {time}",
